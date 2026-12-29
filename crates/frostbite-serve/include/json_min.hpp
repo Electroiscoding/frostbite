@@ -157,13 +157,34 @@ private:
                             else if (h >= 'A' && h <= 'F') cp |= (h - 'A' + 10);
                             else { err = "bad hex"; return false; }
                         }
+                        if (cp >= 0xD800 && cp <= 0xDBFF && pos_ + 6 <= s_.size() && s_[pos_] == '\\' && s_[pos_ + 1] == 'u') {
+                            unsigned int lo = 0;
+                            bool lo_ok = true;
+                            for (int k = 0; k < 4; ++k) {
+                                char h = s_[pos_ + 2 + k];
+                                lo <<= 4;
+                                if (h >= '0' && h <= '9') lo |= (h - '0');
+                                else if (h >= 'a' && h <= 'f') lo |= (h - 'a' + 10);
+                                else if (h >= 'A' && h <= 'F') lo |= (h - 'A' + 10);
+                                else { lo_ok = false; break; }
+                            }
+                            if (lo_ok && lo >= 0xDC00 && lo <= 0xDFFF) {
+                                cp = 0x10000 + (((cp - 0xD800) << 10) | (lo - 0xDC00));
+                                pos_ += 6;
+                            }
+                        }
                         if (cp == 0 || (cp >= 0xD800 && cp <= 0xDFFF)) { err = "invalid codepoint"; return false; }
                         if (cp < 0x80) out.push_back(static_cast<char>(cp));
                         else if (cp < 0x800) {
                             out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
                             out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-                        } else {
+                        } else if (cp < 0x10000) {
                             out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+                            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                        } else {
+                            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+                            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
                             out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
                             out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
                         }
