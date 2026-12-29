@@ -186,7 +186,7 @@
     "milestone": "milestone4",
     "description": "1.7 cool-bohr async outbox reconciliation after 60s Frostbite outage",
     "verify_cmd": "python3 -m pytest tests/test_bridge_resilience.py -k outbox",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F028",
@@ -501,7 +501,7 @@
     "milestone": "milestone4",
     "description": "Minimal <120-line cool-bohr Hexagonal UDS Adapter + Circuit Breaker + 100% fallback",
     "verify_cmd": "python3 -m pytest tests/test_bridge_resilience.py",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F073",
@@ -585,7 +585,7 @@
     "milestone": "milestone4",
     "description": "End-to-end cool-bohr <-> frostbite UDS integration test with SIGKILL fallback",
     "verify_cmd": "python3 -m pytest tests/test_bridge_resilience.py -k sigkill_e2e",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F085",
