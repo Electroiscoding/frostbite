@@ -1,0 +1,597 @@
+[
+  {
+    "id": "F001",
+    "milestone": "milestone1",
+    "description": "SQLite WAL PRAGMA initialization and read-back verification",
+    "verify_cmd": "python3 -m pytest tests/test_sqlite_wal.py -k pragma",
+    "passes": false
+  },
+  {
+    "id": "F002",
+    "milestone": "milestone1",
+    "description": "Single-writer MPSC 16MB lock-free ring buffer batch flush (5s/512 events)",
+    "verify_cmd": "python3 -m pytest tests/test_ring_buffer.py",
+    "passes": false
+  },
+  {
+    "id": "F003",
+    "milestone": "milestone1",
+    "description": "FBMV0001 128-byte binary bundle encoder/decoder with CRC32C and 64B tensor alignment",
+    "verify_cmd": "python3 -m pytest tests/test_fbm_bundle.py -k header_crc",
+    "passes": false
+  },
+  {
+    "id": "F004",
+    "milestone": "milestone1",
+    "description": "Ed25519 trust anchor keygen and bundle signature verification",
+    "verify_cmd": "python3 -m pytest tests/test_fbm_bundle.py -k ed25519",
+    "passes": false
+  },
+  {
+    "id": "F005",
+    "milestone": "milestone1",
+    "description": "Keyed SipHash-2-4 128-bit CSPRNG secret loader and deterministic hashing",
+    "verify_cmd": "python3 -m pytest tests/test_text_sanitize.py -k siphash",
+    "passes": false
+  },
+  {
+    "id": "F006",
+    "milestone": "milestone1",
+    "description": "Unicode NFKC + invisible/bidi/RAG-PULL sanitizer and confusable homoglyph fold",
+    "verify_cmd": "python3 -m pytest tests/test_text_sanitize.py -k unicode",
+    "passes": false
+  },
+  {
+    "id": "F007",
+    "milestone": "milestone1",
+    "description": "64-bit Charikar SimHash + 4x16-bit permuted Hamming<=3 dedup table",
+    "verify_cmd": "python3 -m pytest tests/test_text_sanitize.py -k simhash",
+    "passes": false
+  },
+  {
+    "id": "F008",
+    "milestone": "milestone1",
+    "description": "Bimodal Log-Normal 1D EM dwell fitter across 6 modalities incl. short/long video",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k dwell_em",
+    "passes": false
+  },
+  {
+    "id": "F009",
+    "milestone": "milestone1",
+    "description": "System-2 composite reward V_S2 with C_rage, reaction_bimodality, and cold-start grace",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k rage_bait",
+    "passes": false
+  },
+  {
+    "id": "F010",
+    "milestone": "milestone1",
+    "description": "substantive_reply LLM-free behavioral filter and mutual engagement bonus",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k substantive_reply",
+    "passes": false
+  },
+  {
+    "id": "F011",
+    "milestone": "milestone1",
+    "description": "Benna-Fusi Dual-Memory ODE + BOCPD surprise hazard gate (u_slow, u_fast, E_pivot)",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k dual_memory",
+    "passes": false
+  },
+  {
+    "id": "F012",
+    "milestone": "milestone1",
+    "description": "Hill / Michaelis-Menten cooperative cluster satiation and 3600s recharge",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k hill_satiation",
+    "passes": false
+  },
+  {
+    "id": "F013",
+    "milestone": "milestone1",
+    "description": "Boltzmann-Gibbs feed thermostat and Lyapunov closed-loop contraction",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k boltzmann_lyapunov",
+    "passes": false
+  },
+  {
+    "id": "F014",
+    "milestone": "milestone1",
+    "description": "SybilRank power-iteration trust weights from honest anchor seeds",
+    "verify_cmd": "python3 -m pytest tests/test_graph_core.py -k sybilrank",
+    "passes": false
+  },
+  {
+    "id": "F015",
+    "milestone": "milestone1",
+    "description": "Louvain-clustered sublinear Out-of-Graph Lift (OGL)",
+    "verify_cmd": "python3 -m pytest tests/test_graph_core.py -k ogl",
+    "passes": false
+  },
+  {
+    "id": "F016",
+    "milestone": "milestone1",
+    "description": "2D Biased Matrix Factorization bridging_score estimator",
+    "verify_cmd": "python3 -m pytest tests/test_graph_core.py -k bridging_2d",
+    "passes": false
+  },
+  {
+    "id": "F017",
+    "milestone": "milestone1",
+    "description": "FaX incremental Cholesky greedy MAP pDPP reranker with +1e-6 PSD jitter",
+    "verify_cmd": "python3 -m pytest tests/test_rerank_ope.py -k fax_pdpp",
+    "passes": false
+  },
+  {
+    "id": "F018",
+    "milestone": "milestone1",
+    "description": "Warm-Start LinUCB / Feel-Good TS Novelty Bandit (slots 4,8,12,16,20) + 2% random slice",
+    "verify_cmd": "python3 -m pytest tests/test_rerank_ope.py -k novelty_bandit",
+    "passes": false
+  },
+  {
+    "id": "F019",
+    "milestone": "milestone1",
+    "description": "Counterfactual SNIPS, Doubly Robust (DR) and ESS >= 0.35*N hard gate",
+    "verify_cmd": "python3 -m pytest tests/test_rerank_ope.py -k ope_ess",
+    "passes": false
+  },
+  {
+    "id": "F020",
+    "milestone": "milestone1",
+    "description": "Anytime-Valid mSPRT always-valid p-value monitor (alpha=0.01, n_min=250)",
+    "verify_cmd": "python3 -m pytest tests/test_msprt.py",
+    "passes": false
+  },
+  {
+    "id": "F021",
+    "milestone": "milestone2",
+    "description": "1.1 Hot-key XFetch probabilistic early expiration + Singleflight coalescing",
+    "verify_cmd": "./build/test_serve --filter=stampede",
+    "passes": false
+  },
+  {
+    "id": "F022",
+    "milestone": "milestone2",
+    "description": "1.2 Singleflight leader error fan-out recovery within 25ms",
+    "verify_cmd": "./build/test_serve --filter=leader_error",
+    "passes": false
+  },
+  {
+    "id": "F023",
+    "milestone": "milestone2",
+    "description": "1.3 Zero-downtime atomic ModelBundle pointer swap under 500 QPS load",
+    "verify_cmd": "./build/test_serve --filter=atomic_reload",
+    "passes": false
+  },
+  {
+    "id": "F024",
+    "milestone": "milestone2",
+    "description": "1.4 Immutable page-1 top-100 LRU pagination snapshot (180s TTL) + tombstone filter",
+    "verify_cmd": "./build/test_serve --filter=pagination_snapshot",
+    "passes": false
+  },
+  {
+    "id": "F025",
+    "milestone": "milestone2",
+    "description": "1.5 SQLite single-writer + 20 readers + 100ms read deadline (zero SQLITE_BUSY)",
+    "verify_cmd": "python3 -m pytest tests/test_sqlite_wal.py -k contention",
+    "passes": false
+  },
+  {
+    "id": "F026",
+    "milestone": "milestone2",
+    "description": "1.6 Ring buffer priority shedding preserving 100% save/reply/hide/report events",
+    "verify_cmd": "./build/test_serve --filter=ring_overflow",
+    "passes": false
+  },
+  {
+    "id": "F027",
+    "milestone": "milestone4",
+    "description": "1.7 cool-bohr async outbox reconciliation after 60s Frostbite outage",
+    "verify_cmd": "python3 -m pytest tests/test_bridge_resilience.py -k outbox",
+    "passes": false
+  },
+  {
+    "id": "F028",
+    "milestone": "milestone2",
+    "description": "1.8 256-stripe fine-grained lock ordering for concurrent out-of-order u_fast updates",
+    "verify_cmd": "./build/test_serve --filter=multitab_stripe",
+    "passes": false
+  },
+  {
+    "id": "F029",
+    "milestone": "milestone2",
+    "description": "1.9 CLOCK_MONOTONIC TTLs + wall-clock dt_sec [0, 86400] clamping",
+    "verify_cmd": "./build/test_serve --filter=clock_jump",
+    "passes": false
+  },
+  {
+    "id": "F030",
+    "milestone": "milestone2",
+    "description": "1.10 UDS stale socket detection and atomic unlink/rebind across 10x SIGKILL",
+    "verify_cmd": "./build/test_serve --filter=uds_rebind",
+    "passes": false
+  },
+  {
+    "id": "F031",
+    "milestone": "milestone2",
+    "description": "2.1 Immutable space_version_id atomic pairing of Query Tower and HNSW index",
+    "verify_cmd": "./build/test_serve --filter=version_skew",
+    "passes": false
+  },
+  {
+    "id": "F032",
+    "milestone": "milestone2",
+    "description": "2.2 HNSW-SQ8 64-byte aligned INT8 with EdgeVDB diversity-preserving neighbor trimming",
+    "verify_cmd": "./build/test_serve --filter=hnsw_diversity",
+    "passes": false
+  },
+  {
+    "id": "F033",
+    "milestone": "milestone2",
+    "description": "2.3 Day-0 cold-start cascade fallback for 0/1/15/100 posts and new users",
+    "verify_cmd": "./build/test_serve --filter=cold_start",
+    "passes": false
+  },
+  {
+    "id": "F034",
+    "milestone": "milestone2",
+    "description": "2.4 Roaring/bitset O(1) deleted post tombstone across cache, HNSW, and pagination",
+    "verify_cmd": "./build/test_serve --filter=tombstone",
+    "passes": false
+  },
+  {
+    "id": "F035",
+    "milestone": "milestone1",
+    "description": "2.5 Adversarial 100-variant zero-width/RTL/homoglyph normalization parity",
+    "verify_cmd": "python3 -m pytest tests/test_text_sanitize.py -k rag_pull",
+    "passes": false
+  },
+  {
+    "id": "F036",
+    "milestone": "milestone1",
+    "description": "2.6 Keyed SipHash-2-4 HashDoS resistance across 10K colliding strings (<1ms)",
+    "verify_cmd": "python3 -m pytest tests/test_text_sanitize.py -k hashdos",
+    "passes": false
+  },
+  {
+    "id": "F037",
+    "milestone": "milestone2",
+    "description": "2.7 Multi-layer dedup (SHA-256 + SimHash<=3 + max 2/author per 20-item feed)",
+    "verify_cmd": "./build/test_serve --filter=dedup_flood",
+    "passes": false
+  },
+  {
+    "id": "F038",
+    "milestone": "milestone2",
+    "description": "2.8 NaN/Inf/Null/invalid-UTF8 fuzzing guard across /v1/rank and /v1/items/upsert",
+    "verify_cmd": "./build/test_serve --filter=fuzz_nan",
+    "passes": false
+  },
+  {
+    "id": "F039",
+    "milestone": "milestone2",
+    "description": "2.9 DELETE /v1/users/{id} Right-to-be-Forgotten purge across RAM, replay, and SQLite",
+    "verify_cmd": "python3 -m pytest tests/test_privacy_rtbf.py",
+    "passes": false
+  },
+  {
+    "id": "F040",
+    "milestone": "milestone1",
+    "description": "3.1 Accidental 1.2s tap (<0.02 shift) vs 3-step genuine pivot (>0.85 shift)",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k pivot_sim",
+    "passes": false
+  },
+  {
+    "id": "F041",
+    "milestone": "milestone1",
+    "description": "3.2 Pocket/backgrounded 600s dwell outlier censoring (\u00b13% EM stability)",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k outlier_censor",
+    "passes": false
+  },
+  {
+    "id": "F042",
+    "milestone": "milestone1",
+    "description": "3.3 Doomscroll circuit breaker & R_doom^1.5 convex Constitutional penalty",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k doomscroll",
+    "passes": false
+  },
+  {
+    "id": "F043",
+    "milestone": "milestone1",
+    "description": "3.4 Ratioed rage-bait suppression vs healthy debate (>=88% retention)",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k healthy_debate",
+    "passes": false
+  },
+  {
+    "id": "F044",
+    "milestone": "milestone1",
+    "description": "3.5 2D BMF surfacing cross-axis consensus missed by 1D factorization",
+    "verify_cmd": "python3 -m pytest tests/test_graph_core.py -k bmf_2axis",
+    "passes": false
+  },
+  {
+    "id": "F045",
+    "milestone": "milestone1",
+    "description": "3.6 50-bot Sybil ring OGL containment strictly below 10-user honest gem",
+    "verify_cmd": "python3 -m pytest tests/test_graph_core.py -k sybil_attack",
+    "passes": false
+  },
+  {
+    "id": "F046",
+    "milestone": "milestone1",
+    "description": "3.7 Lyapunov negative feedback echo-chamber contraction (|df/de| < 1)",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k lyapunov_contract",
+    "passes": false
+  },
+  {
+    "id": "F047",
+    "milestone": "milestone2",
+    "description": "3.8 Hill satiation + FaX-pDPP limiting single sub-cluster <=3 per 10 items",
+    "verify_cmd": "./build/test_serve --filter=satiation_diversity",
+    "passes": false
+  },
+  {
+    "id": "F048",
+    "milestone": "milestone1",
+    "description": "3.9 Shared-device guest browsing isolation retaining >98% u_slow fidelity",
+    "verify_cmd": "python3 -m pytest tests/test_math_core.py -k guest_bleed",
+    "passes": false
+  },
+  {
+    "id": "F049",
+    "milestone": "milestone3",
+    "description": "3.10 Offline replay with IPS-LambdaLoss recovering ground-truth order from biased logs",
+    "verify_cmd": "python3 -m pytest tests/test_train_models.py -k ips_debias",
+    "passes": false
+  },
+  {
+    "id": "F050",
+    "milestone": "milestone6",
+    "description": "4.1 MIUI/Android wakelock + max_phantom_processes setup_survival.sh",
+    "verify_cmd": "bash -n ops/redmi9i/setup_survival.sh",
+    "passes": false
+  },
+  {
+    "id": "F051",
+    "milestone": "milestone6",
+    "description": "4.2 Internal Termux W^X storage prefix verification (no /sdcard exec)",
+    "verify_cmd": "python3 -m pytest tests/test_redmi9i_ops.py -k wx_storage",
+    "passes": false
+  },
+  {
+    "id": "F052",
+    "milestone": "milestone2",
+    "description": "4.3 ARMv8.0-A / armv8l objdump disassembly audit rejecting sdot/udot/fmlal",
+    "verify_cmd": "python3 ./scripts/check_armv80_opcodes.py ./build/frostbite-serve",
+    "passes": false
+  },
+  {
+    "id": "F053",
+    "milestone": "milestone6",
+    "description": "4.4 4GB RAM ceiling enforcement (<=240MB serve, <=560MB train, MemAvailable<450MB shed)",
+    "verify_cmd": "python3 -m pytest tests/test_redmi9i_ops.py -k ram_ceiling",
+    "passes": false
+  },
+  {
+    "id": "F054",
+    "milestone": "milestone6",
+    "description": "4.5 Thermal watchdog (52C/42C pause + ef_search=32, 62C/46C survival) & 40-80% battery",
+    "verify_cmd": "python3 -m pytest tests/test_redmi9i_ops.py -k thermal_guard",
+    "passes": false
+  },
+  {
+    "id": "F055",
+    "milestone": "milestone6",
+    "description": "4.6 50x SIGKILL mid-WAL-flush and atomic .fbm export crash consistency",
+    "verify_cmd": "python3 -m pytest tests/test_crash_consistency.py",
+    "passes": false
+  },
+  {
+    "id": "F056",
+    "milestone": "milestone6",
+    "description": "4.7 ENOSPC 64 MiB free-disk floor returning HTTP 507 and emergency GC",
+    "verify_cmd": "python3 -m pytest tests/test_redmi9i_ops.py -k enospc_507",
+    "passes": false
+  },
+  {
+    "id": "F057",
+    "milestone": "milestone6",
+    "description": "4.8 UDS IPC latency isolation under Wi-Fi congestion + 10K-req P99 <= 35ms replay",
+    "verify_cmd": "./build/test_serve --filter=load_10k_p99",
+    "passes": false
+  },
+  {
+    "id": "F058",
+    "milestone": "milestone5",
+    "description": "5.1 Immutable BATCH_SIZE and NEGATIVE_POOL_SIZE enforcement in eval_sealed.py",
+    "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k batch_immutable",
+    "passes": false
+  },
+  {
+    "id": "F059",
+    "milestone": "milestone5",
+    "description": "5.2 Strict temporal split + AST leakage prohibition + permutation canary",
+    "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k leakage_canary",
+    "passes": false
+  },
+  {
+    "id": "F060",
+    "milestone": "milestone5",
+    "description": "5.3 Constitutional VETO on 18MB bloat / P99 > 35ms regression",
+    "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k model_bloat",
+    "passes": false
+  },
+  {
+    "id": "F061",
+    "milestone": "milestone5",
+    "description": "5.4 3-seed lower-confidence sealed test gate rejecting single-seed luck",
+    "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k three_seed",
+    "passes": false
+  },
+  {
+    "id": "F062",
+    "milestone": "milestone5",
+    "description": "5.5 1,000 simulated A/A canary streams verifying mSPRT Type I FPR <= 0.01",
+    "verify_cmd": "python3 -m pytest tests/test_msprt.py -k aa_calibration",
+    "passes": false
+  },
+  {
+    "id": "F063",
+    "milestone": "milestone5",
+    "description": "5.6 Append-only SHA-256 hash-chained experiment_journal.jsonl tamper halt",
+    "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k journal_chain",
+    "passes": false
+  },
+  {
+    "id": "F064",
+    "milestone": "milestone3",
+    "description": "5.7 EWC Fisher diagonal + 25K replay (<5% forgetting, >48/64 effective rank)",
+    "verify_cmd": "python3 -m pytest tests/test_train_models.py -k ewc_forgetting",
+    "passes": false
+  },
+  {
+    "id": "F065",
+    "milestone": "milestone5",
+    "description": "5.8 OWASP LLM01 indirect prompt injection quarantine (0 bytes raw post text)",
+    "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k prompt_quarantine",
+    "passes": false
+  },
+  {
+    "id": "F066",
+    "milestone": "milestone5",
+    "description": "5.9 Landlock/seccomp (or degraded AST/ulimit fallback) + Ed25519 tamper halt",
+    "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k sandbox_escape",
+    "passes": false
+  },
+  {
+    "id": "F067",
+    "milestone": "milestone5",
+    "description": "5.10 Stagnation termination (T_max=12, k=4) -> DORMANT_DRIFT_WATCH (<0.5% CPU)",
+    "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k stagnation_dormant",
+    "passes": false
+  },
+  {
+    "id": "F068",
+    "milestone": "milestone3",
+    "description": "Frost-Text SipHash+VICReg + Day-0 B0->B1->B2 bootstrap trainer",
+    "verify_cmd": "python3 -m pytest tests/test_train_models.py -k frost_text",
+    "passes": false
+  },
+  {
+    "id": "F069",
+    "milestone": "milestone3",
+    "description": "Frost-Embed QR Compositional ID tables (m=1024) + Frost-Retrieve Two-Tower logQ'",
+    "verify_cmd": "python3 -m pytest tests/test_train_models.py -k two_tower",
+    "passes": false
+  },
+  {
+    "id": "F070",
+    "milestone": "milestone3",
+    "description": "Frost-Rank 32->64->32->1 LTR Micro-MLP trainer & INT8 exporter",
+    "verify_cmd": "python3 -m pytest tests/test_train_models.py -k frost_rank",
+    "passes": false
+  },
+  {
+    "id": "F071",
+    "milestone": "milestone3",
+    "description": "Native C++17 NEON vs Python bit-exact parity (<1e-3 max abs diff on 1,000 inputs)",
+    "verify_cmd": "python3 -m pytest tests/test_native_parity.py",
+    "passes": false
+  },
+  {
+    "id": "F072",
+    "milestone": "milestone4",
+    "description": "Minimal <120-line cool-bohr Hexagonal UDS Adapter + Circuit Breaker + 100% fallback",
+    "verify_cmd": "python3 -m pytest tests/test_bridge_resilience.py",
+    "passes": false
+  },
+  {
+    "id": "F073",
+    "milestone": "milestone3",
+    "description": "Groq media adapter 429/budget deferral + 404 DEGRADED_MODEL_MISSING circuit",
+    "verify_cmd": "python3 -m pytest tests/test_media_groq.py -k quota_and_404",
+    "passes": false
+  },
+  {
+    "id": "F074",
+    "milestone": "milestone3",
+    "description": "Groq media adapter >4MB base64 downscale, private-post 0-call, silent video, JSON fallback",
+    "verify_cmd": "python3 -m pytest tests/test_media_groq.py -k preflight_and_fallback",
+    "passes": false
+  },
+  {
+    "id": "F075",
+    "milestone": "milestone3",
+    "description": "pHash-64 + dHash-64 media_hash_cache repost dedup (0 Groq tokens) & 2x caption fusion",
+    "verify_cmd": "python3 -m pytest tests/test_media_groq.py -k phash_and_fusion",
+    "passes": false
+  },
+  {
+    "id": "F076",
+    "milestone": "milestone3",
+    "description": "OCR indirect prompt injection quarantine & Cluster-2 20s stall Cluster-1 P99 isolation",
+    "verify_cmd": "python3 -m pytest tests/test_media_groq.py -k quarantine_and_isolation",
+    "passes": false
+  },
+  {
+    "id": "F077",
+    "milestone": "milestone3",
+    "description": "Frost-Vision 94,449-param depthwise-separable micro-CNN + 32-d image stats",
+    "verify_cmd": "python3 -m pytest tests/test_vision_autonomy.py -k architecture_size",
+    "passes": false
+  },
+  {
+    "id": "F078",
+    "milestone": "milestone3",
+    "description": "vision_distill_pool 6,000-row cap, class-balanced eviction, OCR flip safety & RTBF purge",
+    "verify_cmd": "python3 -m pytest tests/test_vision_autonomy.py -k pool_and_privacy",
+    "passes": false
+  },
+  {
+    "id": "F079",
+    "milestone": "milestone3",
+    "description": "Frost-Vision 6-stage auto-retirement state machine (GROQ_ACTIVE -> SOVEREIGN_LOCAL_VISION)",
+    "verify_cmd": "python3 -m pytest tests/test_vision_autonomy.py -k state_machine",
+    "passes": false
+  },
+  {
+    "id": "F080",
+    "milestone": "milestone3",
+    "description": "Groq sudden-death 401 early retirement & space_version_id dynamic re-alignment",
+    "verify_cmd": "python3 -m pytest tests/test_vision_autonomy.py -k sudden_death_and_skew",
+    "passes": false
+  },
+  {
+    "id": "F081",
+    "milestone": "milestone3",
+    "description": "Frost-Vision Cluster-2 RLIMIT_AS=512MB, 53C thermal pause & Cluster-1 isolation",
+    "verify_cmd": "python3 -m pytest tests/test_vision_autonomy.py -k thermal_ram_isolation",
+    "passes": false
+  },
+  {
+    "id": "F082",
+    "milestone": "milestone6",
+    "description": "run_nightly.sh dry-run flock, MemAvailable, FreeDisk, thermal & Ed25519 preflight gates",
+    "verify_cmd": "python3 -m pytest tests/test_nightly_script.py",
+    "passes": false
+  },
+  {
+    "id": "F083",
+    "milestone": "milestone5",
+    "description": "Optional Phase-4 Frost-Byte 1.58-bit Ternary Mamba-2 auto-upgrade gate",
+    "verify_cmd": "python3 -m pytest tests/test_frost_byte_gate.py",
+    "passes": false
+  },
+  {
+    "id": "F084",
+    "milestone": "milestone4",
+    "description": "End-to-end cool-bohr <-> frostbite UDS integration test with SIGKILL fallback",
+    "verify_cmd": "python3 -m pytest tests/test_bridge_resilience.py -k sigkill_e2e",
+    "passes": false
+  },
+  {
+    "id": "F085",
+    "milestone": "milestone6",
+    "description": "24h Termux:Boot catch-up & full chaos soak walkthrough verification",
+    "verify_cmd": "python3 -m pytest tests/test_redmi9i_ops.py -k boot_catchup",
+    "passes": false
+  }
+]

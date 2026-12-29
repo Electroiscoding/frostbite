@@ -1,0 +1,8 @@
+# Frostbite Engineering Progress Ledger
+
+- **2026-12-29 — Phase 0 (Initializer & Forensic Audit):**
+  - Initialized isolated sibling repository `frostbite/` (`git init`).
+  - Installed fail-closed Antigravity `PreToolUse` (`scripts/guard_cool_bohr.py`) and `Stop` (`scripts/stop_gate.py`) hooks in `.agents/hooks.json`.
+  - Installed `AGENTS.md`, 8 scoped rules in `.agents/rules/`, `ops/redmi9i/run_nightly.sh`, and modular `frostbite-specs` references.
+  - Completed 100% READ-ONLY forensic audit of `../cool-bohr` and live Redmi 9i (`192.168.29.2:5555` via ADB): documented exact `gateway.py` feed-sorting seam (`lines 8832, 14717-14791`), `armv8l` Termux userland, absent `asimddp`/`fphp`, and C++17 `clang++`/`g++` toolchain availability in `docs/COOL_BOHR_AUDIT.md`.
+  - Generated 85 atomic requirements in `feature_list.json` (all initialized `"passes": false`) and `scripts/init.sh`.
