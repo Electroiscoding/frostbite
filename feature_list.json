@@ -4,140 +4,140 @@
     "milestone": "milestone1",
     "description": "SQLite WAL PRAGMA initialization and read-back verification",
     "verify_cmd": "python3 -m pytest tests/test_sqlite_wal.py -k pragma",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F002",
     "milestone": "milestone1",
     "description": "Single-writer MPSC 16MB lock-free ring buffer batch flush (5s/512 events)",
     "verify_cmd": "python3 -m pytest tests/test_ring_buffer.py",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F003",
     "milestone": "milestone1",
     "description": "FBMV0001 128-byte binary bundle encoder/decoder with CRC32C and 64B tensor alignment",
     "verify_cmd": "python3 -m pytest tests/test_fbm_bundle.py -k header_crc",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F004",
     "milestone": "milestone1",
     "description": "Ed25519 trust anchor keygen and bundle signature verification",
     "verify_cmd": "python3 -m pytest tests/test_fbm_bundle.py -k ed25519",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F005",
     "milestone": "milestone1",
     "description": "Keyed SipHash-2-4 128-bit CSPRNG secret loader and deterministic hashing",
     "verify_cmd": "python3 -m pytest tests/test_text_sanitize.py -k siphash",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F006",
     "milestone": "milestone1",
     "description": "Unicode NFKC + invisible/bidi/RAG-PULL sanitizer and confusable homoglyph fold",
     "verify_cmd": "python3 -m pytest tests/test_text_sanitize.py -k unicode",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F007",
     "milestone": "milestone1",
     "description": "64-bit Charikar SimHash + 4x16-bit permuted Hamming<=3 dedup table",
     "verify_cmd": "python3 -m pytest tests/test_text_sanitize.py -k simhash",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F008",
     "milestone": "milestone1",
     "description": "Bimodal Log-Normal 1D EM dwell fitter across 6 modalities incl. short/long video",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k dwell_em",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F009",
     "milestone": "milestone1",
     "description": "System-2 composite reward V_S2 with C_rage, reaction_bimodality, and cold-start grace",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k rage_bait",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F010",
     "milestone": "milestone1",
     "description": "substantive_reply LLM-free behavioral filter and mutual engagement bonus",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k substantive_reply",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F011",
     "milestone": "milestone1",
     "description": "Benna-Fusi Dual-Memory ODE + BOCPD surprise hazard gate (u_slow, u_fast, E_pivot)",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k dual_memory",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F012",
     "milestone": "milestone1",
     "description": "Hill / Michaelis-Menten cooperative cluster satiation and 3600s recharge",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k hill_satiation",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F013",
     "milestone": "milestone1",
     "description": "Boltzmann-Gibbs feed thermostat and Lyapunov closed-loop contraction",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k boltzmann_lyapunov",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F014",
     "milestone": "milestone1",
     "description": "SybilRank power-iteration trust weights from honest anchor seeds",
     "verify_cmd": "python3 -m pytest tests/test_graph_core.py -k sybilrank",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F015",
     "milestone": "milestone1",
     "description": "Louvain-clustered sublinear Out-of-Graph Lift (OGL)",
     "verify_cmd": "python3 -m pytest tests/test_graph_core.py -k ogl",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F016",
     "milestone": "milestone1",
     "description": "2D Biased Matrix Factorization bridging_score estimator",
     "verify_cmd": "python3 -m pytest tests/test_graph_core.py -k bridging_2d",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F017",
     "milestone": "milestone1",
     "description": "FaX incremental Cholesky greedy MAP pDPP reranker with +1e-6 PSD jitter",
     "verify_cmd": "python3 -m pytest tests/test_rerank_ope.py -k fax_pdpp",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F018",
     "milestone": "milestone1",
     "description": "Warm-Start LinUCB / Feel-Good TS Novelty Bandit (slots 4,8,12,16,20) + 2% random slice",
     "verify_cmd": "python3 -m pytest tests/test_rerank_ope.py -k novelty_bandit",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F019",
     "milestone": "milestone1",
     "description": "Counterfactual SNIPS, Doubly Robust (DR) and ESS >= 0.35*N hard gate",
     "verify_cmd": "python3 -m pytest tests/test_rerank_ope.py -k ope_ess",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F020",
     "milestone": "milestone1",
     "description": "Anytime-Valid mSPRT always-valid p-value monitor (alpha=0.01, n_min=250)",
     "verify_cmd": "python3 -m pytest tests/test_msprt.py",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F021",
@@ -172,7 +172,7 @@
     "milestone": "milestone2",
     "description": "1.5 SQLite single-writer + 20 readers + 100ms read deadline (zero SQLITE_BUSY)",
     "verify_cmd": "python3 -m pytest tests/test_sqlite_wal.py -k contention",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F026",
@@ -242,14 +242,14 @@
     "milestone": "milestone1",
     "description": "2.5 Adversarial 100-variant zero-width/RTL/homoglyph normalization parity",
     "verify_cmd": "python3 -m pytest tests/test_text_sanitize.py -k rag_pull",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F036",
     "milestone": "milestone1",
     "description": "2.6 Keyed SipHash-2-4 HashDoS resistance across 10K colliding strings (<1ms)",
     "verify_cmd": "python3 -m pytest tests/test_text_sanitize.py -k hashdos",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F037",
@@ -277,49 +277,49 @@
     "milestone": "milestone1",
     "description": "3.1 Accidental 1.2s tap (<0.02 shift) vs 3-step genuine pivot (>0.85 shift)",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k pivot_sim",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F041",
     "milestone": "milestone1",
     "description": "3.2 Pocket/backgrounded 600s dwell outlier censoring (\u00b13% EM stability)",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k outlier_censor",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F042",
     "milestone": "milestone1",
     "description": "3.3 Doomscroll circuit breaker & R_doom^1.5 convex Constitutional penalty",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k doomscroll",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F043",
     "milestone": "milestone1",
     "description": "3.4 Ratioed rage-bait suppression vs healthy debate (>=88% retention)",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k healthy_debate",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F044",
     "milestone": "milestone1",
     "description": "3.5 2D BMF surfacing cross-axis consensus missed by 1D factorization",
     "verify_cmd": "python3 -m pytest tests/test_graph_core.py -k bmf_2axis",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F045",
     "milestone": "milestone1",
     "description": "3.6 50-bot Sybil ring OGL containment strictly below 10-user honest gem",
     "verify_cmd": "python3 -m pytest tests/test_graph_core.py -k sybil_attack",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F046",
     "milestone": "milestone1",
     "description": "3.7 Lyapunov negative feedback echo-chamber contraction (|df/de| < 1)",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k lyapunov_contract",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F047",
@@ -333,7 +333,7 @@
     "milestone": "milestone1",
     "description": "3.9 Shared-device guest browsing isolation retaining >98% u_slow fidelity",
     "verify_cmd": "python3 -m pytest tests/test_math_core.py -k guest_bleed",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F049",
@@ -431,7 +431,7 @@
     "milestone": "milestone5",
     "description": "5.5 1,000 simulated A/A canary streams verifying mSPRT Type I FPR <= 0.01",
     "verify_cmd": "python3 -m pytest tests/test_msprt.py -k aa_calibration",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F063",

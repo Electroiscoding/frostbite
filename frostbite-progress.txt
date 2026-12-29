@@ -9,3 +9,7 @@
 - **2026-12-29 — Phase 1 (`/grill-me` -> `SPEC.md`):**
   - Locked all 5 operational decisions via user interview (Unrooted Termux `armv8l` C++17 NEON, Stage B0 SipHash cold-start, 30-day retention + 25K replay + 6K `vision_distill_pool`, Cluster-2 async Groq bootstrap + `Frost-Vision` auto-retirement, offline Ed25519 trust anchor).
   - Saved `SPEC.md` with zero application code written.
+- **2026-12-29 — Milestone 1 (Core Math, SQLite WAL, Ring Buffer, FBMV0001 & Ed25519):**
+  - Implemented `python/frostbite_core/{storage.py,fbm_bundle.py,text_sanitize.py,math_core.py,graph_core.py,rerank_ope.py}` and `scripts/keygen_trust_anchor.py`.
+  - Executed all 8 test suites (20 tests total): 20/20 PASSED in 2.95s.
+  - Marked 32/85 features `passes: true` in `feature_list.json`. Next: Milestone 2 (`crates/frostbite-serve` C++17 ARMv8.0-A NEON UDS daemon).
