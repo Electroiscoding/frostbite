@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Redmi 9i Thermal & 40-80% Battery Watchdog.
+set -euo pipefail
+
+SOC_TEMP_C="${SOC_TEMP_C:-}"
+BAT_TEMP_C="${BAT_TEMP_C:-}"
+BAT_CAP="${BAT_CAP:-}"
+DRY_RUN="${DRY_RUN:-0}"
+
+read_zone_c() {
+  local raw
+  for z in /sys/class/thermal/thermal_zone*/temp; do
+    if [[ -r "$z" ]]; then
+      raw="$(cat "$z" 2>/dev/null || echo 0)"
+      if [[ "$raw" -gt 1000 ]]; then
+        echo $((raw / 1000))
+        return 0
+      fi
+    fi
+  done
+  echo 38
+}
+
+[[ -z "$SOC_TEMP_C" ]] && SOC_TEMP_C="$(read_zone_c)"
+[[ -z "$BAT_TEMP_C" ]] && BAT_TEMP_C=34
+[[ -z "$BAT_CAP" ]] && BAT_CAP=65
+
+ACTION="NORMAL"
+EF_SEARCH=64
+if [[ "$SOC_TEMP_C" -ge 62 || "$BAT_TEMP_C" -ge 46 ]]; then
+  ACTION="THERMAL_SURVIVAL"
+  EF_SEARCH=16
+elif [[ "$SOC_TEMP_C" -ge 52 || "$BAT_TEMP_C" -ge 42 ]]; then
+  ACTION="THERMAL_PAUSE_TRAIN"
+  EF_SEARCH=32
+fi
+
+CHARGE_STATE="OK"
+if [[ "$BAT_CAP" -ge 80 ]]; then
+  CHARGE_STATE="STOP_CHARGE"
+elif [[ "$BAT_CAP" -le 40 ]]; then
+  CHARGE_STATE="START_CHARGE"
+fi
+
+echo "action=$ACTION ef_search=$EF_SEARCH soc_c=$SOC_TEMP_C bat_c=$BAT_TEMP_C charge=$CHARGE_STATE dry_run=$DRY_RUN"

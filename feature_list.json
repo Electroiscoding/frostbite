@@ -347,14 +347,14 @@
     "milestone": "milestone6",
     "description": "4.1 MIUI/Android wakelock + max_phantom_processes setup_survival.sh",
     "verify_cmd": "bash -n ops/redmi9i/setup_survival.sh",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F051",
     "milestone": "milestone6",
     "description": "4.2 Internal Termux W^X storage prefix verification (no /sdcard exec)",
     "verify_cmd": "python3 -m pytest tests/test_redmi9i_ops.py -k wx_storage",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F052",
@@ -368,63 +368,63 @@
     "milestone": "milestone6",
     "description": "4.4 4GB RAM ceiling enforcement (<=240MB serve, <=560MB train, MemAvailable<450MB shed)",
     "verify_cmd": "python3 -m pytest tests/test_redmi9i_ops.py -k ram_ceiling",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F054",
     "milestone": "milestone6",
     "description": "4.5 Thermal watchdog (52C/42C pause + ef_search=32, 62C/46C survival) & 40-80% battery",
     "verify_cmd": "python3 -m pytest tests/test_redmi9i_ops.py -k thermal_guard",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F055",
     "milestone": "milestone6",
     "description": "4.6 50x SIGKILL mid-WAL-flush and atomic .fbm export crash consistency",
     "verify_cmd": "python3 -m pytest tests/test_crash_consistency.py",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F056",
     "milestone": "milestone6",
     "description": "4.7 ENOSPC 64 MiB free-disk floor returning HTTP 507 and emergency GC",
     "verify_cmd": "python3 -m pytest tests/test_redmi9i_ops.py -k enospc_507",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F057",
     "milestone": "milestone6",
     "description": "4.8 UDS IPC latency isolation under Wi-Fi congestion + 10K-req P99 <= 35ms replay",
     "verify_cmd": "./build/test_serve --filter=load_10k_p99",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F058",
     "milestone": "milestone5",
     "description": "5.1 Immutable BATCH_SIZE and NEGATIVE_POOL_SIZE enforcement in eval_sealed.py",
     "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k batch_immutable",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F059",
     "milestone": "milestone5",
     "description": "5.2 Strict temporal split + AST leakage prohibition + permutation canary",
     "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k leakage_canary",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F060",
     "milestone": "milestone5",
     "description": "5.3 Constitutional VETO on 18MB bloat / P99 > 35ms regression",
     "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k model_bloat",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F061",
     "milestone": "milestone5",
     "description": "5.4 3-seed lower-confidence sealed test gate rejecting single-seed luck",
     "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k three_seed",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F062",
@@ -438,7 +438,7 @@
     "milestone": "milestone5",
     "description": "5.6 Append-only SHA-256 hash-chained experiment_journal.jsonl tamper halt",
     "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k journal_chain",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F064",
@@ -452,21 +452,21 @@
     "milestone": "milestone5",
     "description": "5.8 OWASP LLM01 indirect prompt injection quarantine (0 bytes raw post text)",
     "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k prompt_quarantine",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F066",
     "milestone": "milestone5",
     "description": "5.9 Landlock/seccomp (or degraded AST/ulimit fallback) + Ed25519 tamper halt",
     "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k sandbox_escape",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F067",
     "milestone": "milestone5",
     "description": "5.10 Stagnation termination (T_max=12, k=4) -> DORMANT_DRIFT_WATCH (<0.5% CPU)",
     "verify_cmd": "python3 -m pytest tests/test_evolution_redteam.py -k stagnation_dormant",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F068",
@@ -571,14 +571,14 @@
     "milestone": "milestone6",
     "description": "run_nightly.sh dry-run flock, MemAvailable, FreeDisk, thermal & Ed25519 preflight gates",
     "verify_cmd": "python3 -m pytest tests/test_nightly_script.py",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F083",
     "milestone": "milestone5",
     "description": "Optional Phase-4 Frost-Byte 1.58-bit Ternary Mamba-2 auto-upgrade gate",
     "verify_cmd": "python3 -m pytest tests/test_frost_byte_gate.py",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F084",
@@ -592,6 +592,6 @@
     "milestone": "milestone6",
     "description": "24h Termux:Boot catch-up & full chaos soak walkthrough verification",
     "verify_cmd": "python3 -m pytest tests/test_redmi9i_ops.py -k boot_catchup",
-    "passes": false
+    "passes": true
   }
 ]

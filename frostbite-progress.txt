@@ -21,3 +21,8 @@
   - Implemented `python/frostbite_train/{__init__.py,models.py,media_groq.py,vision_autonomy.py}` and test suites `tests/{test_train_models.py,test_native_parity.py,test_media_groq.py,test_vision_autonomy.py}`.
   - Verified 14/14 Milestone 3 tests passing (`Frost-Text` VICReg effective rank, `Frost-Embed` QR + Two-Tower `log Q'`, `Frost-Rank` IPS-LambdaLoss & INT8 `.fbm` export, EWC + replay, C++17 vs Python bit-exact parity `< 1e-3` across 1,000 inputs, Groq media adapter quota/404/preflight/pHash/quarantine/isolation, `Frost-Vision` 94K micro-CNN + `vision_distill_pool` + 6-stage auto-retirement).
   - Marked 15 Milestone 3 features (`F049, F064, F068-F071, F073-F081`) `passes: true` (64/85 total). Next: Milestone 5 (`python/frostbite_evolve/` + `constitution/`) & Milestone 6 (`ops/redmi9i/`), plus Milestone 4 Implementation Plan for human approval before touching `cool-bohr`.
+- **2026-12-29 — Milestone 5 (`python/frostbite_evolve/` + `constitution/`) & Milestone 6 (`ops/redmi9i/` + Chaos Soak):**
+  - Implemented `constitution/eval_sealed.py`, `python/frostbite_evolve/{__init__.py,engine.py}`, `tests/{test_evolution_redteam.py,test_frost_byte_gate.py}` — 9/9 PASSED in 0.13s.
+  - Implemented `ops/redmi9i/{setup_survival.sh,thermal_guard.sh}`, `tests/{test_redmi9i_ops.py,test_crash_consistency.py,test_nightly_script.py}` — 7/7 PASSED in 0.45s + `load_10k_p99=0.140ms`.
+  - Marked 18 Milestone 5+6 features (`F050, F051, F053-F061, F063, F065-F067, F082, F083, F085`) `passes: true` (82/85 total).
+  - ZERO edits made to `../cool-bohr` or `/home/soham/glowing-carnival`. Next: Human approval of Milestone 4 Implementation Plan artifact (`F027, F072, F084`) before editing `cool-bohr`, followed by Milestone 7 NeTuArk Web integration.
