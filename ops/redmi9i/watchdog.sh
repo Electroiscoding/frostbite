@@ -9,15 +9,18 @@ export TMPDIR="${TMPDIR:-$PREFIX/tmp}"
 export FROSTBITE_UDS_ENABLED=1
 
 FB_HOME="$HOME/frostbite"
-LOCK_FILE="$FB_HOME/run/watchdog.lock"
+LOCK_PID="$FB_HOME/run/watchdog.pid"
 LOG_FILE="$FB_HOME/logs/watchdog.log"
 UDS_SOCK="$TMPDIR/frostbite.sock"
 DB_PATH="$FB_HOME/data/frostbite.db"
 BUNDLE_PATH="$FB_HOME/models/frost_rank_prod.fbm"
 
 mkdir -p "$FB_HOME/run" "$FB_HOME/logs" "$FB_HOME/data"
-exec 8>"$LOCK_FILE"
-flock -n 8 || exit 0
+if [ -f "$LOCK_PID" ] && kill -0 "$(cat "$LOCK_PID" 2>/dev/null || echo 0)" 2>/dev/null; then
+  exit 0
+fi
+echo $$ > "$LOCK_PID"
+trap 'rm -f "$LOCK_PID"' EXIT
 
 log() { echo "[$(date -Is)] $*" >> "$LOG_FILE"; }
 
