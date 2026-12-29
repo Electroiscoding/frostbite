@@ -144,28 +144,28 @@
     "milestone": "milestone2",
     "description": "1.1 Hot-key XFetch probabilistic early expiration + Singleflight coalescing",
     "verify_cmd": "./build/test_serve --filter=stampede",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F022",
     "milestone": "milestone2",
     "description": "1.2 Singleflight leader error fan-out recovery within 25ms",
     "verify_cmd": "./build/test_serve --filter=leader_error",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F023",
     "milestone": "milestone2",
     "description": "1.3 Zero-downtime atomic ModelBundle pointer swap under 500 QPS load",
     "verify_cmd": "./build/test_serve --filter=atomic_reload",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F024",
     "milestone": "milestone2",
     "description": "1.4 Immutable page-1 top-100 LRU pagination snapshot (180s TTL) + tombstone filter",
     "verify_cmd": "./build/test_serve --filter=pagination_snapshot",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F025",
@@ -179,7 +179,7 @@
     "milestone": "milestone2",
     "description": "1.6 Ring buffer priority shedding preserving 100% save/reply/hide/report events",
     "verify_cmd": "./build/test_serve --filter=ring_overflow",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F027",
@@ -193,49 +193,49 @@
     "milestone": "milestone2",
     "description": "1.8 256-stripe fine-grained lock ordering for concurrent out-of-order u_fast updates",
     "verify_cmd": "./build/test_serve --filter=multitab_stripe",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F029",
     "milestone": "milestone2",
     "description": "1.9 CLOCK_MONOTONIC TTLs + wall-clock dt_sec [0, 86400] clamping",
     "verify_cmd": "./build/test_serve --filter=clock_jump",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F030",
     "milestone": "milestone2",
     "description": "1.10 UDS stale socket detection and atomic unlink/rebind across 10x SIGKILL",
     "verify_cmd": "./build/test_serve --filter=uds_rebind",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F031",
     "milestone": "milestone2",
     "description": "2.1 Immutable space_version_id atomic pairing of Query Tower and HNSW index",
     "verify_cmd": "./build/test_serve --filter=version_skew",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F032",
     "milestone": "milestone2",
     "description": "2.2 HNSW-SQ8 64-byte aligned INT8 with EdgeVDB diversity-preserving neighbor trimming",
     "verify_cmd": "./build/test_serve --filter=hnsw_diversity",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F033",
     "milestone": "milestone2",
     "description": "2.3 Day-0 cold-start cascade fallback for 0/1/15/100 posts and new users",
     "verify_cmd": "./build/test_serve --filter=cold_start",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F034",
     "milestone": "milestone2",
     "description": "2.4 Roaring/bitset O(1) deleted post tombstone across cache, HNSW, and pagination",
     "verify_cmd": "./build/test_serve --filter=tombstone",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F035",
@@ -256,21 +256,21 @@
     "milestone": "milestone2",
     "description": "2.7 Multi-layer dedup (SHA-256 + SimHash<=3 + max 2/author per 20-item feed)",
     "verify_cmd": "./build/test_serve --filter=dedup_flood",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F038",
     "milestone": "milestone2",
     "description": "2.8 NaN/Inf/Null/invalid-UTF8 fuzzing guard across /v1/rank and /v1/items/upsert",
     "verify_cmd": "./build/test_serve --filter=fuzz_nan",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F039",
     "milestone": "milestone2",
     "description": "2.9 DELETE /v1/users/{id} Right-to-be-Forgotten purge across RAM, replay, and SQLite",
     "verify_cmd": "python3 -m pytest tests/test_privacy_rtbf.py",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F040",
@@ -326,7 +326,7 @@
     "milestone": "milestone2",
     "description": "3.8 Hill satiation + FaX-pDPP limiting single sub-cluster <=3 per 10 items",
     "verify_cmd": "./build/test_serve --filter=satiation_diversity",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F048",
@@ -361,7 +361,7 @@
     "milestone": "milestone2",
     "description": "4.3 ARMv8.0-A / armv8l objdump disassembly audit rejecting sdot/udot/fmlal",
     "verify_cmd": "python3 ./scripts/check_armv80_opcodes.py ./build/frostbite-serve",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F053",

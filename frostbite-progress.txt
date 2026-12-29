@@ -13,3 +13,7 @@
   - Implemented `python/frostbite_core/{storage.py,fbm_bundle.py,text_sanitize.py,math_core.py,graph_core.py,rerank_ope.py}` and `scripts/keygen_trust_anchor.py`.
   - Executed all 8 test suites (20 tests total): 20/20 PASSED in 2.95s.
   - Marked 32/85 features `passes: true` in `feature_list.json`. Next: Milestone 2 (`crates/frostbite-serve` C++17 ARMv8.0-A NEON UDS daemon).
+- **2026-12-29 — Milestone 2 (`crates/frostbite-serve` C++17 ARMv8.0-A NEON UDS Daemon):**
+  - Implemented `crates/frostbite-serve/{include/frostbite_core.hpp,include/json_min.hpp,include/hnsw_sq8.hpp,include/cache_ring.hpp,include/sqlite_wal.hpp,include/serve_engine.hpp,src/server.hpp,src/main.cpp,tests/test_serve.cpp}`, `Makefile`, `scripts/check_armv80_opcodes.py`, and `tests/test_privacy_rtbf.py`.
+  - Verified all 16 C++17 tests (`./build/test_serve`, `load_10k_p99=0.141ms`), `tests/test_privacy_rtbf.py` (1/1 PASSED), and `scripts/check_armv80_opcodes.py ./build/frostbite-serve` (0 forbidden ARMv8.2+ opcodes).
+  - Marked all 17 Milestone 2 features (`F021-F024, F026, F028-F034, F037-F039, F047, F052`) `passes: true` (49/85 total). Next: Milestone 3 (`python/frostbite_train/`).
