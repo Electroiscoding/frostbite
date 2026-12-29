@@ -15,11 +15,15 @@ def main() -> int:
         print(f"maintenance: db not yet created ({args.db}), skipping")
         return 0
     con = sqlite3.connect(args.db, timeout=5.0)
+    con.execute("PRAGMA busy_timeout = 5000;")
     cutoff_ms = int((time.time() - (7 if args.emergency_gc else args.prune_days) * 86400) * 1000)
     con.execute("DELETE FROM events WHERE server_ts_ms < ?", (cutoff_ms,))
-    if args.checkpoint_truncate:
-        con.execute("PRAGMA wal_checkpoint(TRUNCATE);")
     con.commit()
+    if args.checkpoint_truncate:
+        try:
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        except sqlite3.OperationalError:
+            con.execute("PRAGMA wal_checkpoint(PASSIVE);")
     cnt = con.execute("SELECT COUNT(*) FROM events").fetchone()[0]
     con.close()
     print(f"maintenance: OK (events_remaining={cnt})")
