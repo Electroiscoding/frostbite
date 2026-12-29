@@ -16,6 +16,10 @@
 #include <vector>
 
 #include <openssl/hmac.h>
+#ifdef __linux__
+#include <pthread.h>
+#include <sched.h>
+#endif
 
 #include "cache_ring.hpp"
 #include "frostbite_core.hpp"
@@ -522,7 +526,32 @@ private:
     std::atomic<bool> flusher_running_{false};
     std::thread flusher_thread_;
 
+    static void pin_flusher_slow_cluster() {
+#ifdef __linux__
+        cpu_set_t cpuset;
+        CPU_ZERO(&cpuset);
+        int count = 0;
+        for (int cpu = 0; cpu < 8; ++cpu) {
+            std::ifstream f("/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/cpuinfo_max_freq");
+            long freq = 0;
+            if ((f >> freq) && freq > 0 && freq < 1800000) {
+                CPU_SET(cpu, &cpuset);
+                ++count;
+            }
+        }
+        if (count == 0) {
+            for (int cpu = 4; cpu < 8; ++cpu) CPU_SET(cpu, &cpuset);
+        }
+#if defined(__ANDROID__)
+        sched_setaffinity(0, sizeof(cpu_set_t), &cpuset);
+#else
+        pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &cpuset);
+#endif
+#endif
+    }
+
     void flusher_loop() {
+        pin_flusher_slow_cluster();
         int ticks = 0;
         while (flusher_running_.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -598,7 +627,7 @@ private:
         for (const auto& item : pool) {
             double age_hr = std::max(0.0, static_cast<double>(now_ms - item.created_ts_ms) / 3600000.0);
             double recency = std::exp(-age_hr / 24.0);
-            double sim = static_cast<double>(dot_i8(query, item.vec)) / (127.0 * 127.0 * kEmbedDim);
+            double sim = static_cast<double>(dot_i8(query, item.vec)) / (127.0 * 127.0);
             double sat_pen = static_cast<double>(user_mem_.hill_satiation_penalty(user_id, item.cluster_id, now_ms));
             double s = 0.0;
             if (use_mlp) {
@@ -616,7 +645,7 @@ private:
                 if (pair->bundle->score_frost_rank_int8(feat, mlp_out)) {
                     frost_rank_invocations_total_.fetch_add(1, std::memory_order_relaxed);
                     result.frost_rank_ran = true;
-                    s = static_cast<double>(mlp_out) + 0.35 * recency + 0.25 * sim + 0.15 * item.bridge_score - item.rage_penalty - sat_pen;
+                    s = static_cast<double>(mlp_out) + 0.35 * recency + 0.85 * sim + 0.15 * item.bridge_score - item.rage_penalty - sat_pen;
                 } else {
                     s = 0.45 * sim + 0.25 * recency + 0.20 * item.bridge_score + 0.10 - item.rage_penalty - sat_pen;
                 }
@@ -663,7 +692,7 @@ private:
             if (result.slots.size() < 10) cluster_counts_10[c.item.cluster_id]++;
 
             size_t slot_idx = result.slots.size() + 1;
-            std::string stype = (slot_idx % 4 == 0 && slot_idx <= 20) ? "novelty" : "exploit";
+            std::string stype = (slot_idx % 4 == 0) ? "novelty" : "exploit";
             double prop = (stype == "novelty") ? 0.25 : 0.75;
             const char* reason = result.frost_rank_ran ? "frost_rank_mlp_int8" : ((total < 50) ? "b0_coldstart" : "s2_hnsw_pdpp");
             result.slots.push_back(RankedSlot{c.item.post_id, c.item.author_id, c.item.cluster_id, c.score, stype, prop, reason});

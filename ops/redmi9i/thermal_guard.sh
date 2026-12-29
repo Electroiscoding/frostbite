@@ -25,6 +25,20 @@ read_zone_c() {
       return 0
     fi
   fi
+  if [[ -n "${FROSTBITE_THERMAL_FILE:-}" && -r "${FROSTBITE_THERMAL_FILE}" ]]; then
+    raw="$(cat "${FROSTBITE_THERMAL_FILE}" 2>/dev/null || echo 0)"
+    if [[ "$raw" -gt 50 ]]; then
+      echo $((raw / 10))
+      return 0
+    fi
+  fi
+  if command -v termux-battery-status >/dev/null 2>&1; then
+    raw="$(timeout 2 termux-battery-status 2>/dev/null | sed -n 's/.*"temperature":[[:space:]]*\([0-9]*\).*/\1/p' | head -n1 || echo 0)"
+    if [[ -n "$raw" && "$raw" -gt 0 ]]; then
+      echo "$raw"
+      return 0
+    fi
+  fi
   echo 0
 }
 
