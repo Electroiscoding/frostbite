@@ -340,7 +340,7 @@
     "milestone": "milestone3",
     "description": "3.10 Offline replay with IPS-LambdaLoss recovering ground-truth order from biased logs",
     "verify_cmd": "python3 -m pytest tests/test_train_models.py -k ips_debias",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F050",
@@ -445,7 +445,7 @@
     "milestone": "milestone3",
     "description": "5.7 EWC Fisher diagonal + 25K replay (<5% forgetting, >48/64 effective rank)",
     "verify_cmd": "python3 -m pytest tests/test_train_models.py -k ewc_forgetting",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F065",
@@ -473,28 +473,28 @@
     "milestone": "milestone3",
     "description": "Frost-Text SipHash+VICReg + Day-0 B0->B1->B2 bootstrap trainer",
     "verify_cmd": "python3 -m pytest tests/test_train_models.py -k frost_text",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F069",
     "milestone": "milestone3",
     "description": "Frost-Embed QR Compositional ID tables (m=1024) + Frost-Retrieve Two-Tower logQ'",
     "verify_cmd": "python3 -m pytest tests/test_train_models.py -k two_tower",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F070",
     "milestone": "milestone3",
     "description": "Frost-Rank 32->64->32->1 LTR Micro-MLP trainer & INT8 exporter",
     "verify_cmd": "python3 -m pytest tests/test_train_models.py -k frost_rank",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F071",
     "milestone": "milestone3",
     "description": "Native C++17 NEON vs Python bit-exact parity (<1e-3 max abs diff on 1,000 inputs)",
     "verify_cmd": "python3 -m pytest tests/test_native_parity.py",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F072",
@@ -508,63 +508,63 @@
     "milestone": "milestone3",
     "description": "Groq media adapter 429/budget deferral + 404 DEGRADED_MODEL_MISSING circuit",
     "verify_cmd": "python3 -m pytest tests/test_media_groq.py -k quota_and_404",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F074",
     "milestone": "milestone3",
     "description": "Groq media adapter >4MB base64 downscale, private-post 0-call, silent video, JSON fallback",
     "verify_cmd": "python3 -m pytest tests/test_media_groq.py -k preflight_and_fallback",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F075",
     "milestone": "milestone3",
     "description": "pHash-64 + dHash-64 media_hash_cache repost dedup (0 Groq tokens) & 2x caption fusion",
     "verify_cmd": "python3 -m pytest tests/test_media_groq.py -k phash_and_fusion",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F076",
     "milestone": "milestone3",
     "description": "OCR indirect prompt injection quarantine & Cluster-2 20s stall Cluster-1 P99 isolation",
     "verify_cmd": "python3 -m pytest tests/test_media_groq.py -k quarantine_and_isolation",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F077",
     "milestone": "milestone3",
     "description": "Frost-Vision 94,449-param depthwise-separable micro-CNN + 32-d image stats",
     "verify_cmd": "python3 -m pytest tests/test_vision_autonomy.py -k architecture_size",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F078",
     "milestone": "milestone3",
     "description": "vision_distill_pool 6,000-row cap, class-balanced eviction, OCR flip safety & RTBF purge",
     "verify_cmd": "python3 -m pytest tests/test_vision_autonomy.py -k pool_and_privacy",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F079",
     "milestone": "milestone3",
     "description": "Frost-Vision 6-stage auto-retirement state machine (GROQ_ACTIVE -> SOVEREIGN_LOCAL_VISION)",
     "verify_cmd": "python3 -m pytest tests/test_vision_autonomy.py -k state_machine",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F080",
     "milestone": "milestone3",
     "description": "Groq sudden-death 401 early retirement & space_version_id dynamic re-alignment",
     "verify_cmd": "python3 -m pytest tests/test_vision_autonomy.py -k sudden_death_and_skew",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F081",
     "milestone": "milestone3",
     "description": "Frost-Vision Cluster-2 RLIMIT_AS=512MB, 53C thermal pause & Cluster-1 isolation",
     "verify_cmd": "python3 -m pytest tests/test_vision_autonomy.py -k thermal_ram_isolation",
-    "passes": false
+    "passes": true
   },
   {
     "id": "F082",
