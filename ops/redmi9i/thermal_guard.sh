@@ -18,11 +18,25 @@ read_zone_c() {
       fi
     fi
   done
-  echo 38
+  if [[ -r /sys/class/power_supply/battery/temp ]]; then
+    raw="$(cat /sys/class/power_supply/battery/temp 2>/dev/null || echo 0)"
+    if [[ "$raw" -gt 50 ]]; then
+      echo $((raw / 10))
+      return 0
+    fi
+  fi
+  echo 0
 }
 
 [[ -z "$SOC_TEMP_C" ]] && SOC_TEMP_C="$(read_zone_c)"
-[[ -z "$BAT_TEMP_C" ]] && BAT_TEMP_C=34
+if [[ -z "$BAT_TEMP_C" && -r /sys/class/power_supply/battery/temp ]]; then
+  _bt="$(cat /sys/class/power_supply/battery/temp 2>/dev/null || echo 0)"
+  BAT_TEMP_C=$((_bt / 10))
+fi
+[[ -z "$BAT_TEMP_C" ]] && BAT_TEMP_C=0
+if [[ -z "$BAT_CAP" && -r /sys/class/power_supply/battery/capacity ]]; then
+  BAT_CAP="$(cat /sys/class/power_supply/battery/capacity 2>/dev/null || echo 65)"
+fi
 [[ -z "$BAT_CAP" ]] && BAT_CAP=65
 
 ACTION="NORMAL"

@@ -481,6 +481,13 @@ private:
             ifs >> raw;
             if (raw >= 10000 && raw <= 120000) return static_cast<double>(raw) / 1000.0;
         }
+        // Fallback for unrooted Termux where thermal_zone is EACCES: battery temp in tenths of deg C
+        std::ifstream bifs("/sys/class/power_supply/battery/temp");
+        if (bifs.is_open()) {
+            long braw = 0;
+            bifs >> braw;
+            if (braw >= 50 && braw <= 1000) return static_cast<double>(braw) / 10.0;
+        }
         return 0.0;
     }
 

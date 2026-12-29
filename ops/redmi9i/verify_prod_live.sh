@@ -38,7 +38,7 @@ check_hdr() {
 [[ "$HTTP_RANK" == "200" ]] || FAIL=1
 check_hdr "x-frostbite-engine" "cpp-uds-v1"
 check_hdr "x-frostbite-fallback" "0"
-check_hdr "x-frostbite-model" "real_export"
+check_hdr "x-frostbite-model" "legacy_data_pt"
 check_hdr "x-frostbite-rank-mlp" "1"
 PROOF_VAL="$(grep -i "^x-frostbite-proof:" "$HDR_FILE" | head -n1 | cut -d: -f2- | tr -d '\r' | xargs || true)"
 if [[ "${#PROOF_VAL}" -eq 8 ]]; then

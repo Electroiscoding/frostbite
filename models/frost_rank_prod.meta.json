@@ -1,5 +1,5 @@
 {
-  "model_origin": "real_export",
+  "model_origin": "legacy_data_pt",
   "model_stage": "B2",
   "source": "/home/soham/Documents/antigravity/cool-bohr/phone-whisper-server/recsys/data.pt",
   "real_posts": 6000,
