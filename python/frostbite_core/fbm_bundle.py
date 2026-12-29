@@ -6,11 +6,13 @@ import time
 from typing import Dict, List, Tuple
 
 import numpy as np
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-    Ed25519PublicKey,
-)
+try:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+except ImportError:  # Termux stdlib+numpy fallback when unsigned/CRC32C-only
+    serialization = None
+    Ed25519PrivateKey = None
+    Ed25519PublicKey = None
 
 MAGIC = b"FBMV0001"
 FORMAT_VERSION = 1

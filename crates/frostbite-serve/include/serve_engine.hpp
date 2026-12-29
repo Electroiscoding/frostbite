@@ -122,6 +122,9 @@ public:
                     std::memcpy(rec.vec.data, row.vec, 64);
                     idx->upsert_item(std::move(rec));
                 }
+                for (const auto& urow : db_.load_users_memory()) {
+                    user_mem_.restore_user(urow);
+                }
             }
             flusher_running_.store(true);
             flusher_thread_ = std::thread([this]() { flusher_loop(); });
@@ -490,14 +493,21 @@ public:
 
     void flush_now() {
         if (!db_enabled_) return;
-        auto batch = ring_.drain(512);
-        if (batch.empty()) return;
-        bool enospc = false;
         std::string err;
-        if (db_.flush_events(batch, enospc, err)) {
-            events_sqlite_flushed_total_.fetch_add(batch.size(), std::memory_order_relaxed);
-        } else {
-            uds_last_error_ = err;
+        auto batch = ring_.drain(512);
+        if (!batch.empty()) {
+            bool enospc = false;
+            if (db_.flush_events(batch, enospc, err)) {
+                events_sqlite_flushed_total_.fetch_add(batch.size(), std::memory_order_relaxed);
+            } else {
+                uds_last_error_ = err;
+            }
+        }
+        auto um_rows = user_mem_.take_dirty_snapshots();
+        if (!um_rows.empty()) {
+            if (!db_.upsert_users_memory(um_rows, err)) {
+                uds_last_error_ = err;
+            }
         }
     }
 
@@ -662,6 +672,7 @@ private:
 
         std::unordered_set<std::string> seen_sha;
         std::vector<uint64_t> seen_simhash;
+        std::vector<Vec64i8> seen_vecs;
         std::unordered_map<std::string, int> author_counts;
         std::unordered_map<uint32_t, int> cluster_counts_10;
         bool multi_cluster = false;
@@ -673,21 +684,29 @@ private:
         }
 
         bool has_hints = (hint_ids && !hint_ids->empty());
+        std::vector<std::pair<const ScoredCand*, bool>> deferred;
         for (const auto& c : scored) {
             if (result.slots.size() >= 200) break;
-            if (!has_hints) {
-                if (!c.item.text_sha256.empty() && seen_sha.count(c.item.text_sha256)) continue;
-                bool sim_dup = false;
-                for (uint64_t sh : seen_simhash) {
-                    if (hamming64(sh, c.item.simhash64_val) <= 3) { sim_dup = true; break; }
+            bool is_dup = (!c.item.text_sha256.empty() && seen_sha.count(c.item.text_sha256));
+            if (!is_dup) {
+                for (size_t di = 0; di < seen_simhash.size(); ++di) {
+                    if (hamming64(seen_simhash[di], c.item.simhash64_val) <= 6 ||
+                        dot_i8(seen_vecs[di], c.item.vec) >= 14516) {
+                        is_dup = true;
+                        break;
+                    }
                 }
-                if (sim_dup) continue;
-                if (result.slots.size() < 20 && author_counts[c.item.author_id] >= 2) continue;
-                if (multi_cluster && result.slots.size() < 10 && cluster_counts_10[c.item.cluster_id] >= 3) continue;
+            }
+            bool cap_hit = (result.slots.size() < 20 && author_counts[c.item.author_id] >= 2) ||
+                           (multi_cluster && result.slots.size() < 10 && cluster_counts_10[c.item.cluster_id] >= 3);
+            if (is_dup || cap_hit) {
+                if (has_hints) deferred.emplace_back(&c, is_dup);
+                continue;
             }
 
             if (!c.item.text_sha256.empty()) seen_sha.insert(c.item.text_sha256);
             seen_simhash.push_back(c.item.simhash64_val);
+            seen_vecs.push_back(c.item.vec);
             if (result.slots.size() < 20) author_counts[c.item.author_id]++;
             if (result.slots.size() < 10) cluster_counts_10[c.item.cluster_id]++;
 
@@ -696,6 +715,16 @@ private:
             double prop = (stype == "novelty") ? 0.25 : 0.75;
             const char* reason = result.frost_rank_ran ? "frost_rank_mlp_int8" : ((total < 50) ? "b0_coldstart" : "s2_hnsw_pdpp");
             result.slots.push_back(RankedSlot{c.item.post_id, c.item.author_id, c.item.cluster_id, c.score, stype, prop, reason});
+        }
+        // Pass 2 (hinted feeds only): backfill deferred items at the bottom so MATCH stays 100% transparent
+        for (const auto& [cp, is_dup] : deferred) {
+            if (result.slots.size() >= 200) break;
+            size_t slot_idx = result.slots.size() + 1;
+            std::string stype = (slot_idx % 4 == 0) ? "novelty" : "exploit";
+            double prop = (stype == "novelty") ? 0.25 : 0.75;
+            double demoted_score = is_dup ? (cp->score - 1.0) : cp->score;
+            const char* reason = is_dup ? "simhash_dedup_demoted" : "author_cap_backfill";
+            result.slots.push_back(RankedSlot{cp->item.post_id, cp->item.author_id, cp->item.cluster_id, demoted_score, stype, prop, reason});
         }
         return result;
     }

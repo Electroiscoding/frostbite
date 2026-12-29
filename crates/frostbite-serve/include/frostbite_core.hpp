@@ -383,8 +383,17 @@ struct alignas(64) UserMemoryState {
     float u_fast[kEmbedDim]{};
     float e_pivot = 0.0f;
     int64_t last_ts_ms = 0;
+    bool dirty = false;
     std::unordered_map<uint32_t, float> cluster_exposure;
     std::unordered_map<uint32_t, int64_t> cluster_last_ms;
+};
+
+struct UserMemSnapshot {
+    std::string user_id;
+    float u_slow[kEmbedDim]{};
+    float u_fast[kEmbedDim]{};
+    float e_pivot = 0.0f;
+    int64_t last_ts_ms = 0;
 };
 
 class StripedUserMemory {
@@ -410,12 +419,43 @@ public:
                 st.u_slow[d] = static_cast<float>(st.u_slow[d] * decay_slow + 0.15f * weight * x);
             }
             if (ts_ms > st.last_ts_ms) st.last_ts_ms = ts_ms;
+            st.dirty = true;
         }
         float combined[kEmbedDim]{};
         for (int d = 0; d < kEmbedDim; ++d) {
             combined[d] = 0.65f * st.u_fast[d] + 0.35f * st.u_slow[d];
         }
         return quantize_unit_f32_to_i8(combined);
+    }
+
+    std::vector<UserMemSnapshot> take_dirty_snapshots() {
+        std::vector<UserMemSnapshot> out;
+        for (size_t s = 0; s < kStripes; ++s) {
+            std::lock_guard<std::mutex> lk(stripes_[s].mu);
+            for (auto& [uid, st] : stripes_[s].users) {
+                if (!st.dirty) continue;
+                UserMemSnapshot snap;
+                snap.user_id = uid;
+                std::memcpy(snap.u_slow, st.u_slow, sizeof(st.u_slow));
+                std::memcpy(snap.u_fast, st.u_fast, sizeof(st.u_fast));
+                snap.e_pivot = st.e_pivot;
+                snap.last_ts_ms = st.last_ts_ms;
+                st.dirty = false;
+                out.push_back(std::move(snap));
+            }
+        }
+        return out;
+    }
+
+    void restore_user(const UserMemSnapshot& snap) {
+        size_t stripe = std::hash<std::string>{}(snap.user_id) & (kStripes - 1);
+        std::lock_guard<std::mutex> lk(stripes_[stripe].mu);
+        auto& st = stripes_[stripe].users[snap.user_id];
+        std::memcpy(st.u_slow, snap.u_slow, sizeof(st.u_slow));
+        std::memcpy(st.u_fast, snap.u_fast, sizeof(st.u_fast));
+        st.e_pivot = snap.e_pivot;
+        st.last_ts_ms = snap.last_ts_ms;
+        st.dirty = false;
     }
 
     float hill_satiation_penalty(const std::string& user_id, uint32_t cluster_id, int64_t ts_ms) {

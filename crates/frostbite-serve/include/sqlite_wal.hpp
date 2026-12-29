@@ -221,6 +221,56 @@ public:
         return exec_unlocked("COMMIT;", err);
     }
 
+    bool upsert_users_memory(const std::vector<UserMemSnapshot>& rows, std::string& err) {
+        if (rows.empty()) return true;
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!db_) { err = "db not open"; return false; }
+        if (!exec_unlocked("BEGIN IMMEDIATE;", err)) return false;
+        const char* sql = "INSERT OR REPLACE INTO users_memory(user_id,u_slow,u_fast,e_pivot,last_ts_ms) VALUES(?,?,?,?,?);";
+        sqlite3_stmt* stmt = nullptr;
+        if (fn_prepare_v2_(db_, sql, -1, &stmt, nullptr) != 0) {
+            err = fn_errmsg_(db_); exec_unlocked("ROLLBACK;", err); return false;
+        }
+        bool ok = true;
+        for (const auto& r : rows) {
+            fn_reset_(stmt);
+            fn_bind_text_(stmt, 1, r.user_id.c_str(), static_cast<int>(r.user_id.size()), reinterpret_cast<void*>(-1));
+            fn_bind_blob_(stmt, 2, r.u_slow, static_cast<int>(sizeof(r.u_slow)), reinterpret_cast<void*>(-1));
+            fn_bind_blob_(stmt, 3, r.u_fast, static_cast<int>(sizeof(r.u_fast)), reinterpret_cast<void*>(-1));
+            fn_bind_double_(stmt, 4, static_cast<double>(r.e_pivot));
+            fn_bind_int64_(stmt, 5, r.last_ts_ms);
+            if (fn_step_(stmt) != 101) { err = fn_errmsg_(db_); ok = false; break; }
+        }
+        fn_finalize_(stmt);
+        if (!ok) { std::string e2; exec_unlocked("ROLLBACK;", e2); return false; }
+        return exec_unlocked("COMMIT;", err);
+    }
+
+    std::vector<UserMemSnapshot> load_users_memory() {
+        std::vector<UserMemSnapshot> out;
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!db_ || !fn_column_text_ || !fn_column_blob_) return out;
+        sqlite3_stmt* stmt = nullptr;
+        const char* sql = "SELECT user_id, u_slow, u_fast, e_pivot, last_ts_ms FROM users_memory;";
+        if (fn_prepare_v2_(db_, sql, -1, &stmt, nullptr) != 0) return out;
+        while (fn_step_(stmt) == 100) {
+            UserMemSnapshot r;
+            const unsigned char* u = fn_column_text_(stmt, 0);
+            if (u) r.user_id = reinterpret_cast<const char*>(u);
+            const void* bs = fn_column_blob_(stmt, 1);
+            int ns = fn_column_bytes_(stmt, 1);
+            if (bs && ns == static_cast<int>(sizeof(r.u_slow))) std::memcpy(r.u_slow, bs, sizeof(r.u_slow));
+            const void* bf = fn_column_blob_(stmt, 2);
+            int nf = fn_column_bytes_(stmt, 2);
+            if (bf && nf == static_cast<int>(sizeof(r.u_fast))) std::memcpy(r.u_fast, bf, sizeof(r.u_fast));
+            r.e_pivot = static_cast<float>(fn_column_double_(stmt, 3));
+            r.last_ts_ms = fn_column_int64_(stmt, 4);
+            out.push_back(std::move(r));
+        }
+        fn_finalize_(stmt);
+        return out;
+    }
+
 private:
     std::mutex mu_;
     std::string db_path_;

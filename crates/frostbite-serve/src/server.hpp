@@ -268,6 +268,21 @@ private:
             send_http(fd, 200, "{\"status\":\"ok\",\"post_id\":" + json_escape(pid) + "}");
             return;
         }
+        if (method == "POST" && path == "/v1/models/reload") {
+            JsonValue j;
+            std::string err;
+            if (!JsonParser::parse(body, j, err)) {
+                send_http(fd, 400, "{\"error\":" + json_escape(err) + "}");
+                return;
+            }
+            std::string bpath = j.get_str("bundle_path");
+            if (bpath.empty() || !engine_.load_bundle_file(bpath, "real_export", "B2", err)) {
+                send_http(fd, 400, "{\"error\":" + json_escape(err.empty() ? "missing bundle_path" : err) + "}");
+                return;
+            }
+            send_http(fd, 200, "{\"status\":\"reloaded\"}");
+            return;
+        }
         if (method == "DELETE" && path.rfind("/v1/items/", 0) == 0) {
             std::string pid = path.substr(10);
             engine_.delete_item(pid);
