@@ -1,0 +1,8 @@
+{
+  "max_bundle_bytes": 5242880,
+  "max_p99_ms": 35.0,
+  "min_ess_ratio": 0.35,
+  "min_seeds": 3,
+  "novelty_corridor_max": 0.3,
+  "novelty_corridor_min": 0.2
+}

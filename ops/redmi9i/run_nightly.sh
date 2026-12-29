@@ -2,6 +2,7 @@
 set -euo pipefail
 
 FB_HOME="${FB_HOME:-$HOME/frostbite}"
+export PYTHONPATH="$FB_HOME/python:$FB_HOME"
 LOCK_FILE="$FB_HOME/run/nightly.lock"
 LOG_FILE="$FB_HOME/logs/nightly.log"
 STATE_DB="$FB_HOME/data/frostbite.db"
@@ -20,7 +21,7 @@ if ! flock -n 9; then
 fi
 
 run_c2() {
-  taskset -c 0-3 nice -n 15 ionice -c 3 "$@"
+  taskset -c 4-7 nice -n 15 ionice -c 3 "$@"
 }
 
 read_mem_avail_mb() {
@@ -28,7 +29,7 @@ read_mem_avail_mb() {
 }
 
 read_free_disk_mb() {
-  df -Pm "$FB_HOME/data" | awk 'NR==2 {print $4}'
+  python3 -c "import os; st=os.statvfs('$FB_HOME/data'); print((st.f_bavail*st.f_frsize)//1048576)" 2>/dev/null || df -k "$FB_HOME/data" | awk 'NR==2 {printf "%d", $4/1024}'
 }
 
 read_max_soc_c() {
