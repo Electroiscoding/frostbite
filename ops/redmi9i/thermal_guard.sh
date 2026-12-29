@@ -31,6 +31,10 @@ read_zone_c() {
 }
 
 [[ -z "$SOC_TEMP_C" ]] && SOC_TEMP_C="$(read_zone_c)"
+if [[ -z "$BAT_TEMP_C" && -n "${FROSTBITE_THERMAL_FILE:-}" && -r "${FROSTBITE_THERMAL_FILE}" ]]; then
+  _bt="$(cat "${FROSTBITE_THERMAL_FILE}" 2>/dev/null || echo 0)"
+  BAT_TEMP_C=$((_bt / 10))
+fi
 if [[ -z "$BAT_TEMP_C" && -r /sys/class/power_supply/battery/temp ]]; then
   _bt="$(cat /sys/class/power_supply/battery/temp 2>/dev/null || echo 0)"
   BAT_TEMP_C=$((_bt / 10))
