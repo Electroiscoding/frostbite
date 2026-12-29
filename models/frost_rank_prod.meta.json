@@ -1,0 +1,13 @@
+{
+  "model_origin": "real_export",
+  "model_stage": "B2",
+  "source": "/home/soham/Documents/antigravity/cool-bohr/phone-whisper-server/recsys/data.pt",
+  "real_posts": 6000,
+  "real_interactions": 51087,
+  "val_pairwise_acc": 0.5724,
+  "space_version_id": 2,
+  "bundle_bytes": 5504,
+  "bundle_sha256": "2318265896a171fc5c06d40aff046e536c668032627cc9800021b0648f9ef927",
+  "bundle_sha12": "2318265896a1",
+  "frost_byte_status": "LOCKED_BY_GATE (requires >=10,000 text posts + >=50,000 S2 events)"
+}

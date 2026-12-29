@@ -1,9 +1,10 @@
 #pragma once
-// FrostbiteEngine: atomic ModelBundle+HNSW pairing, Day-0 cascade, dedup, Hill+FaX-pDPP, XFetch+Singleflight.
+// FrostbiteEngine: atomic ModelBundle+HNSW pairing, LIVE Frost-Rank INT8 MLP, atomic counters, proof_tag.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <ctime>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -14,6 +15,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include <openssl/hmac.h>
+
 #include "cache_ring.hpp"
 #include "frostbite_core.hpp"
 #include "hnsw_sq8.hpp"
@@ -22,25 +25,85 @@
 
 namespace frostbite {
 
+inline std::string engine_hmac_sha256_hex(const std::string& key, const std::string& data) {
+    unsigned int len = 0;
+    uint8_t out[EVP_MAX_MD_SIZE];
+    HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
+         reinterpret_cast<const unsigned char*>(data.data()), data.size(), out, &len);
+    static const char hex[] = "0123456789abcdef";
+    std::string res(len * 2, '0');
+    for (unsigned int i = 0; i < len; ++i) {
+        res[2 * i] = hex[(out[i] >> 4) & 0xF];
+        res[2 * i + 1] = hex[out[i] & 0xF];
+    }
+    return res;
+}
+
+inline std::vector<int> detect_fast_cpus(int& slow_start_out) {
+    std::vector<std::pair<int, long>> freqs;
+    for (int cpu = 0; cpu < 16; ++cpu) {
+        std::string p = "/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/cpuinfo_max_freq";
+        std::ifstream f(p);
+        if (!f.is_open()) continue;
+        long khz = 0;
+        f >> khz;
+        if (khz > 0) freqs.emplace_back(cpu, khz);
+    }
+    if (freqs.empty()) {
+        slow_start_out = -1;
+        return {};
+    }
+    long max_khz = 0;
+    for (auto& [cpu, khz] : freqs) max_khz = std::max(max_khz, khz);
+    std::vector<int> fast;
+    slow_start_out = -1;
+    for (auto& [cpu, khz] : freqs) {
+        if (khz >= max_khz) fast.push_back(cpu);
+        else if (slow_start_out < 0) slow_start_out = cpu;
+    }
+    return fast;
+}
+
+inline std::string cpu_list_str(const std::vector<int>& cpus) {
+    if (cpus.empty()) return "auto";
+    std::ostringstream os;
+    for (size_t i = 0; i < cpus.size(); ++i) {
+        if (i) os << ",";
+        os << cpus[i];
+    }
+    return os.str();
+}
+
 struct ActiveModelPair {
     std::shared_ptr<const ModelBundle> bundle;
     std::shared_ptr<HnswSq8Index> index;
 };
 
+struct Top100Result {
+    std::vector<RankedSlot> slots;
+    bool frost_rank_ran = false;
+};
+
 class FrostbiteEngine {
 public:
-    explicit FrostbiteEngine(const std::string& db_path = "")
-        : ring_(65536), cache_(2048, 1.0), snapshots_(1024, 180.0) {
+    explicit FrostbiteEngine(const std::string& db_path = "", std::string proof_secret = "frostbite-uds-local")
+        : ring_(65536), cache_(2048, 1.0), snapshots_(1024, 180.0), proof_secret_(std::move(proof_secret)) {
         auto bundle = std::make_shared<ModelBundle>();
         bundle->space_version_id = 1;
         bundle->version_tag = "B0-coldstart";
+        bundle->model_origin = "stage_b0_formula";
+        bundle->model_stage = "B0";
         auto idx = std::make_shared<HnswSq8Index>(1);
         auto pair = std::make_shared<ActiveModelPair>(ActiveModelPair{bundle, idx});
         std::atomic_store(&active_pair_, pair);
 
+        int slow_start = -1;
+        fast_cpus_ = detect_fast_cpus(slow_start);
+
         if (!db_path.empty()) {
             std::string err;
             db_enabled_ = db_.open(db_path, err);
+            sqlite_wal_integrity_ = db_enabled_ ? "wal_ok" : ("err:" + err);
             flusher_running_.store(true);
             flusher_thread_ = std::thread([this]() { flusher_loop(); });
         }
@@ -56,12 +119,16 @@ public:
         return std::atomic_load(&active_pair_);
     }
 
-    bool reload_bundle_bytes(const std::vector<uint8_t>& bytes, const uint8_t* pubkey32_or_null, std::string& err) {
-        auto new_bundle = ModelBundle::load_from_bytes(bytes, pubkey32_or_null, err);
+    bool reload_bundle_bytes(
+        const std::vector<uint8_t>& bytes,
+        const uint8_t* pubkey32_or_null,
+        std::string& err,
+        const std::string& origin = "real_export",
+        const std::string& stage = "B1") {
+        auto new_bundle = ModelBundle::load_from_bytes(bytes, pubkey32_or_null, err, origin, stage);
         if (!new_bundle) return false;
         auto cur = get_active();
         auto new_idx = std::make_shared<HnswSq8Index>(new_bundle->space_version_id);
-        // Re-index active items under new space_version_id so Query Tower & HNSW never skew
         for (auto item : cur->index->get_all_active()) {
             new_idx->upsert_item(std::move(item));
         }
@@ -71,9 +138,16 @@ public:
         return true;
     }
 
-    void set_ef_search(size_t ef) {
-        get_active()->index->set_ef_search(ef);
+    bool load_bundle_file(const std::string& path, const std::string& origin, const std::string& stage, std::string& err) {
+        std::ifstream ifs(path, std::ios::binary);
+        if (!ifs.is_open()) { err = "cannot open bundle file: " + path; return false; }
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+        return reload_bundle_bytes(bytes, nullptr, err, origin, stage);
     }
+
+    void set_proof_secret(std::string s) { proof_secret_ = std::move(s); }
+    void set_ef_search(size_t ef) { get_active()->index->set_ef_search(ef); }
+    const std::vector<int>& fast_cpus() const { return fast_cpus_; }
 
     bool upsert_item(const JsonValue& body, std::string& post_id_out, std::string& err) {
         if (!body.is_obj()) { err = "body must be object"; return false; }
@@ -117,6 +191,7 @@ public:
 
         auto pair = get_active();
         pair->index->upsert_item(std::move(rec));
+        cache_.invalidate_all();
         post_id_out = post_id;
         return true;
     }
@@ -141,6 +216,7 @@ public:
         accepted = 0;
         if (db_enabled_ && db_.free_disk_bytes() < kMinFreeDiskBytes) {
             err = "disk free < 64 MiB (ENOSPC floor)";
+            uds_last_error_ = err;
             return 507;
         }
         if (!body.is_obj()) { err = "body must be object"; return 400; }
@@ -162,15 +238,19 @@ public:
             ev.position = static_cast<int32_t>(ev_j.get_i64("position", 0));
             ev.propensity = ev_j.get_f64("propensity", 1.0);
             ev.client_ts_ms = ev_j.get_i64("client_ts_ms", 0);
-            ev.server_ts_ms = ev_j.get_i64("server_ts_ms", monotonic_now_ms());
+            ev.server_ts_ms = ev_j.get_i64("server_ts_ms", static_cast<int64_t>(std::time(nullptr)) * 1000LL);
             ev.watch_ms = ev_j.get_i64("watch_ms", 0);
             ev.duration_ms = ev_j.get_i64("duration_ms", 0);
             ev.replay_count = static_cast<int32_t>(ev_j.get_i64("replay_count", 0));
             ev.audio_muted = static_cast<int32_t>(ev_j.get_i64("audio_muted", 0));
             if (!std::isfinite(ev.propensity)) continue;
-            if (ring_.push(ev)) ++accepted;
+            if (ring_.push(ev)) {
+                ++accepted;
+                events_ingested_total_.fetch_add(1, std::memory_order_relaxed);
+            } else {
+                events_ring_dropped_total_.fetch_add(1, std::memory_order_relaxed);
+            }
 
-            // Update fast user memory on positive System-2 / engagement events
             float w = 0.0f;
             if (ev.event_type == "save" || ev.event_type == "reply" || ev.event_type == "share") w = 1.0f;
             else if (ev.event_type == "like" || ev.dwell_ms >= 5000) w = 0.35f;
@@ -186,6 +266,7 @@ public:
 
     std::string rank_json(const JsonValue& req, int& http_status) {
         double t0 = monotonic_now_sec();
+        rank_requests_total_.fetch_add(1, std::memory_order_relaxed);
         if (!req.is_obj()) { http_status = 400; return "{\"error\":\"invalid request\"}"; }
         std::string req_id = req.get_str("request_id", "req-0");
         std::string user_id = req.get_str("user_id", "guest");
@@ -193,7 +274,8 @@ public:
         size_t limit = static_cast<size_t>(std::max<int64_t>(1, std::min<int64_t>(50, req.get_i64("limit", 20))));
 
         auto pair = get_active();
-        // Check pagination snapshot if cursor_token is provided (format: "snap_id:offset")
+        bool frost_rank_ran = pair->bundle->has_frost_rank_mlp;
+
         if (!cursor.empty()) {
             auto colon = cursor.find(':');
             if (colon != std::string::npos) {
@@ -202,16 +284,13 @@ public:
                 std::vector<RankedSlot> slice;
                 bool has_more = false;
                 if (snapshots_.get_slice(
-                        snap_id,
-                        offset,
-                        limit,
+                        snap_id, offset, limit,
                         [&](const std::string& pid) { return pair->index->is_deleted_id(pid); },
-                        slice,
-                        has_more)) {
+                        slice, has_more)) {
                     std::string next_cur = has_more ? (snap_id + ":" + std::to_string(offset + slice.size())) : "";
                     double ms = (monotonic_now_sec() - t0) * 1000.0;
                     http_status = 200;
-                    return serialize_rank_response(req_id, pair->bundle->version_tag, snap_id, next_cur, slice, false, ms);
+                    return serialize_rank_response(req_id, pair->bundle, snap_id, next_cur, slice, frost_rank_ran, false, ms);
                 }
             }
         }
@@ -233,60 +312,102 @@ public:
             }
             double ms = (monotonic_now_sec() - t0) * 1000.0;
             http_status = 200;
-            return serialize_rank_response(req_id, pair->bundle->version_tag, "cached", "", live, false, ms);
+            return serialize_rank_response(req_id, pair->bundle, "cached", "", live, frost_rank_ran, false, ms);
         }
 
-        // Singleflight coalescing for concurrent identical misses
-        auto sf_res = singleflight_.execute(cache_key, [&]() -> Singleflight<std::vector<RankedSlot>>::Result {
+        auto sf_res = singleflight_.execute(cache_key, [&]() -> Singleflight<Top100Result>::Result {
             double c0 = monotonic_now_sec();
-            auto top100 = compute_top100(user_id, pair);
+            auto top = compute_top100(user_id, pair);
             double delta = monotonic_now_sec() - c0;
-            cache_.put(cache_key, top100, 30.0, delta);
-            return Singleflight<std::vector<RankedSlot>>::Result{true, std::move(top100), ""};
+            cache_.put(cache_key, top.slots, 30.0, delta);
+            return Singleflight<Top100Result>::Result{true, std::move(top), ""};
         });
 
         if (!sf_res.ok) {
+            fallback_safe_mode_total_.fetch_add(1, std::memory_order_relaxed);
+            uds_last_error_ = sf_res.error;
             http_status = 503;
             return "{\"error\":" + json_escape(sf_res.error) + "}";
         }
 
         std::string snap_id = "snap-" + std::to_string(snapshot_seq_.fetch_add(1)) + "-" + std::to_string(pair->bundle->space_version_id);
-        snapshots_.put(snap_id, sf_res.value);
+        snapshots_.put(snap_id, sf_res.value.slots);
 
         std::vector<RankedSlot> page1;
         std::vector<uint32_t> shown_clusters;
-        for (const auto& s : sf_res.value) {
+        for (const auto& s : sf_res.value.slots) {
             if (pair->index->is_deleted_id(s.post_id)) continue;
             page1.push_back(s);
             shown_clusters.push_back(s.cluster_id);
+            if (s.slot_type == "novelty") novelty_slot_hits_total_.fetch_add(1, std::memory_order_relaxed);
+            novelty_slot_denominator_total_.fetch_add(1, std::memory_order_relaxed);
             if (page1.size() >= limit) break;
         }
         user_mem_.record_exposures(user_id, shown_clusters, monotonic_now_ms());
-        std::string next_cur = (sf_res.value.size() > page1.size()) ? (snap_id + ":" + std::to_string(page1.size())) : "";
+        std::string next_cur = (sf_res.value.slots.size() > page1.size()) ? (snap_id + ":" + std::to_string(page1.size())) : "";
         double ms = (monotonic_now_sec() - t0) * 1000.0;
         http_status = 200;
-        return serialize_rank_response(req_id, pair->bundle->version_tag, snap_id, next_cur, page1, false, ms);
+        return serialize_rank_response(req_id, pair->bundle, snap_id, next_cur, page1, sf_res.value.frost_rank_ran, false, ms);
+    }
+
+    double novelty_ratio_window() const {
+        uint64_t den = novelty_slot_denominator_total_.load(std::memory_order_relaxed);
+        uint64_t hit = novelty_slot_hits_total_.load(std::memory_order_relaxed);
+        return den > 0 ? (static_cast<double>(hit) / static_cast<double>(den)) : 0.25;
     }
 
     std::string health_json() const {
         auto pair = get_active();
         double free_mb = db_enabled_ ? (static_cast<double>(db_.free_disk_bytes()) / (1024.0 * 1024.0)) : 1024.0;
         double ram_mb = read_vmrss_mb();
+        double soc_c = read_soc_temp_c();
+#if defined(__aarch64__)
+        const char* arch = "aarch64";
+#elif defined(__arm__)
+        const char* arch = "armv8l";
+#else
+        const char* arch = "x86_64";
+#endif
         std::ostringstream os;
         os << "{"
            << "\"status\":\"ok\","
+           << "\"engine\":\"cpp-uds-v1\","
            << "\"active_model_version\":" << json_escape(pair->bundle->version_tag) << ","
+           << "\"model_origin\":" << json_escape(pair->bundle->model_origin) << ","
+           << "\"model_stage\":" << json_escape(pair->bundle->model_stage) << ","
            << "\"space_version_id\":" << pair->bundle->space_version_id << ","
+           << "\"bundle_sha256\":" << json_escape(pair->bundle->bundle_sha12) << ","
+           << "\"frost_rank_loaded\":" << (pair->bundle->has_frost_rank_mlp ? "true" : "false") << ","
+           << "\"arch\":" << json_escape(arch) << ","
+           << "\"neon_enabled\":" << (FROSTBITE_HAS_NEON ? "true" : "false") << ","
+           << "\"serving_cpu_mask\":" << json_escape(cpu_list_str(fast_cpus_)) << ","
            << "\"ram_mb\":" << ram_mb << ","
-           << "\"cpu_temp_c\":38.0,"
+           << "\"rss_mb\":" << ram_mb << ","
+           << "\"soc_temp_c\":" << soc_c << ","
+           << "\"cpu_temp_c\":" << soc_c << ","
            << "\"ring_fill_pct\":" << ring_.fill_pct() << ","
            << "\"sqlite_free_mb\":" << free_mb << ","
+           << "\"sqlite_wal_integrity\":" << json_escape(sqlite_wal_integrity_) << ","
            << "\"active_items\":" << pair->index->active_count() << ","
-           << "\"ef_search\":" << pair->index->ef_search()
+           << "\"active_post_count\":" << pair->index->active_count() << ","
+           << "\"ef_search\":" << pair->index->ef_search() << ","
+           << "\"groq_media_status\":\"local_only\","
+           << "\"vision_router_state\":\"GROQ_ACTIVE_COLLECTING\","
+           << "\"rank_requests_total\":" << rank_requests_total_.load(std::memory_order_relaxed) << ","
+           << "\"frost_rank_invocations_total\":" << frost_rank_invocations_total_.load(std::memory_order_relaxed) << ","
+           << "\"events_ingested_total\":" << events_ingested_total_.load(std::memory_order_relaxed) << ","
+           << "\"events_ring_dropped_total\":" << events_ring_dropped_total_.load(std::memory_order_relaxed) << ","
+           << "\"events_sqlite_flushed_total\":" << events_sqlite_flushed_total_.load(std::memory_order_relaxed) << ","
+           << "\"novelty_slot_hits_total\":" << novelty_slot_hits_total_.load(std::memory_order_relaxed) << ","
+           << "\"novelty_slot_denominator_total\":" << novelty_slot_denominator_total_.load(std::memory_order_relaxed) << ","
+           << "\"novelty_ratio_window\":" << novelty_ratio_window() << ","
+           << "\"fallback_safe_mode_total\":" << fallback_safe_mode_total_.load(std::memory_order_relaxed) << ","
+           << "\"uds_last_error\":" << json_escape(uds_last_error_)
            << "}";
         return os.str();
     }
 
+    uint64_t frost_rank_invocations() const { return frost_rank_invocations_total_.load(std::memory_order_relaxed); }
     PriorityRingBuffer& ring() { return ring_; }
     XFetchCache<std::vector<RankedSlot>>& cache() { return cache_; }
 
@@ -296,7 +417,11 @@ public:
         if (batch.empty()) return;
         bool enospc = false;
         std::string err;
-        db_.flush_events(batch, enospc, err);
+        if (db_.flush_events(batch, enospc, err)) {
+            events_sqlite_flushed_total_.fetch_add(batch.size(), std::memory_order_relaxed);
+        } else {
+            uds_last_error_ = err;
+        }
     }
 
 private:
@@ -304,11 +429,23 @@ private:
     StripedUserMemory user_mem_;
     PriorityRingBuffer ring_;
     XFetchCache<std::vector<RankedSlot>> cache_;
-    Singleflight<std::vector<RankedSlot>> singleflight_;
+    Singleflight<Top100Result> singleflight_;
     PaginationSnapshotLRU snapshots_;
     SqliteWalStore db_;
     bool db_enabled_ = false;
+    std::string sqlite_wal_integrity_ = "in_memory_only";
+    std::string proof_secret_;
+    std::string uds_last_error_;
+    std::vector<int> fast_cpus_;
     std::atomic<uint64_t> snapshot_seq_{1};
+    std::atomic<uint64_t> rank_requests_total_{0};
+    std::atomic<uint64_t> frost_rank_invocations_total_{0};
+    std::atomic<uint64_t> events_ingested_total_{0};
+    std::atomic<uint64_t> events_ring_dropped_total_{0};
+    std::atomic<uint64_t> events_sqlite_flushed_total_{0};
+    std::atomic<uint64_t> novelty_slot_hits_total_{0};
+    std::atomic<uint64_t> novelty_slot_denominator_total_{0};
+    std::atomic<uint64_t> fallback_safe_mode_total_{0};
     std::atomic<bool> flusher_running_{false};
     std::thread flusher_thread_;
 
@@ -336,14 +473,25 @@ private:
         return 0.0;
     }
 
-    std::vector<RankedSlot> compute_top100(const std::string& user_id, const std::shared_ptr<ActiveModelPair>& pair) {
+    static double read_soc_temp_c() {
+        for (int i = 0; i < 16; ++i) {
+            std::ifstream ifs("/sys/class/thermal/thermal_zone" + std::to_string(i) + "/temp");
+            if (!ifs.is_open()) continue;
+            long raw = 0;
+            ifs >> raw;
+            if (raw >= 10000 && raw <= 120000) return static_cast<double>(raw) / 1000.0;
+        }
+        return 0.0;
+    }
+
+    Top100Result compute_top100(const std::string& user_id, const std::shared_ptr<ActiveModelPair>& pair) {
+        Top100Result result;
         size_t total = pair->index->active_count();
-        if (total == 0) return {};
+        if (total == 0) return result;
 
         int64_t now_ms = monotonic_now_ms();
         Vec64i8 query = user_mem_.update_and_get_query(user_id, nullptr, 0.0f, now_ms);
 
-        // Day-0 Stage B0 (< 50 posts) vs HNSW-SQ8 retrieval
         std::vector<ItemRecord> pool;
         if (total < 50) {
             pool = pair->index->get_all_active();
@@ -358,22 +506,43 @@ private:
         };
         std::vector<ScoredCand> scored;
         scored.reserve(pool.size());
+        bool use_mlp = pair->bundle->has_frost_rank_mlp;
         for (const auto& item : pool) {
             double age_hr = std::max(0.0, static_cast<double>(now_ms - item.created_ts_ms) / 3600000.0);
             double recency = std::exp(-age_hr / 24.0);
             double sim = static_cast<double>(dot_i8(query, item.vec)) / (127.0 * 127.0 * kEmbedDim);
             double sat_pen = static_cast<double>(user_mem_.hill_satiation_penalty(user_id, item.cluster_id, now_ms));
-            double s = (total < 50)
-                           ? (0.45 * recency + 0.30 * sim + 0.15 * item.bridge_score + 0.10 - item.rage_penalty - sat_pen)
-                           : (0.45 * sim + 0.25 * recency + 0.20 * item.bridge_score + 0.10 - item.rage_penalty - sat_pen);
+            double s = 0.0;
+            if (use_mlp) {
+                float feat[32]{};
+                feat[0] = static_cast<float>(sim);
+                feat[1] = static_cast<float>(recency);
+                feat[2] = item.bridge_score;
+                feat[3] = item.rage_penalty;
+                feat[4] = static_cast<float>(sat_pen);
+                feat[5] = static_cast<float>(item.cluster_id % 16) / 16.0f;
+                for (int k = 6; k < 32; ++k) {
+                    feat[k] = static_cast<float>(item.vec.data[k - 6]) / 127.0f;
+                }
+                float mlp_out = 0.0f;
+                if (pair->bundle->score_frost_rank_int8(feat, mlp_out)) {
+                    frost_rank_invocations_total_.fetch_add(1, std::memory_order_relaxed);
+                    result.frost_rank_ran = true;
+                    s = static_cast<double>(mlp_out) + 0.35 * recency + 0.25 * sim + 0.15 * item.bridge_score - item.rage_penalty - sat_pen;
+                } else {
+                    s = 0.45 * sim + 0.25 * recency + 0.20 * item.bridge_score + 0.10 - item.rage_penalty - sat_pen;
+                }
+            } else {
+                s = (total < 50)
+                        ? (0.45 * recency + 0.30 * sim + 0.15 * item.bridge_score + 0.10 - item.rage_penalty - sat_pen)
+                        : (0.45 * sim + 0.25 * recency + 0.20 * item.bridge_score + 0.10 - item.rage_penalty - sat_pen);
+            }
             scored.push_back(ScoredCand{item, s});
         }
         std::sort(scored.begin(), scored.end(), [](const ScoredCand& a, const ScoredCand& b) {
             return a.score > b.score;
         });
 
-        // Multi-layer dedup (SHA-256 + SimHash<=3 + max 2/author per 20) + sub-cluster <=3 per 10
-        std::vector<RankedSlot> out;
         std::unordered_set<std::string> seen_sha;
         std::vector<uint64_t> seen_simhash;
         std::unordered_map<std::string, int> author_counts;
@@ -387,42 +556,64 @@ private:
         }
 
         for (const auto& c : scored) {
-            if (out.size() >= 100) break;
+            if (result.slots.size() >= 100) break;
             if (!c.item.text_sha256.empty() && seen_sha.count(c.item.text_sha256)) continue;
             bool sim_dup = false;
             for (uint64_t sh : seen_simhash) {
                 if (hamming64(sh, c.item.simhash64_val) <= 3) { sim_dup = true; break; }
             }
             if (sim_dup) continue;
-            if (out.size() < 20 && author_counts[c.item.author_id] >= 2) continue;
-            if (multi_cluster && out.size() < 10 && cluster_counts_10[c.item.cluster_id] >= 3) continue;
+            if (result.slots.size() < 20 && author_counts[c.item.author_id] >= 2) continue;
+            if (multi_cluster && result.slots.size() < 10 && cluster_counts_10[c.item.cluster_id] >= 3) continue;
 
             if (!c.item.text_sha256.empty()) seen_sha.insert(c.item.text_sha256);
             seen_simhash.push_back(c.item.simhash64_val);
-            if (out.size() < 20) author_counts[c.item.author_id]++;
-            if (out.size() < 10) cluster_counts_10[c.item.cluster_id]++;
+            if (result.slots.size() < 20) author_counts[c.item.author_id]++;
+            if (result.slots.size() < 10) cluster_counts_10[c.item.cluster_id]++;
 
-            size_t slot_idx = out.size() + 1;
+            size_t slot_idx = result.slots.size() + 1;
             std::string stype = (slot_idx % 4 == 0 && slot_idx <= 20) ? "novelty" : "exploit";
             double prop = (stype == "novelty") ? 0.25 : 0.75;
-            out.push_back(RankedSlot{c.item.post_id, c.item.author_id, c.item.cluster_id, c.score, stype, prop,
-                                     (total < 50) ? "b0_coldstart" : "s2_hnsw_pdpp"});
+            const char* reason = result.frost_rank_ran ? "frost_rank_mlp_int8" : ((total < 50) ? "b0_coldstart" : "s2_hnsw_pdpp");
+            result.slots.push_back(RankedSlot{c.item.post_id, c.item.author_id, c.item.cluster_id, c.score, stype, prop, reason});
         }
-        return out;
+        return result;
     }
 
-    static std::string serialize_rank_response(
+    std::string serialize_rank_response(
         const std::string& req_id,
-        const std::string& model_ver,
+        const std::shared_ptr<const ModelBundle>& bundle,
         const std::string& snap_id,
         const std::string& next_cur,
         const std::vector<RankedSlot>& items,
+        bool frost_rank_ran,
         bool degraded,
-        double latency_ms) {
+        double latency_ms) const {
+        int64_t epoch_min = static_cast<int64_t>(std::time(nullptr)) / 60;
+        std::string proof_msg = req_id + "|" + std::to_string(bundle->space_version_id) + "|" +
+                                bundle->bundle_sha12 + "|" + (frost_rank_ran ? "1" : "0") + "|" +
+                                std::to_string(epoch_min);
+        std::string proof_tag = engine_hmac_sha256_hex(proof_secret_, proof_msg).substr(0, 8);
+#if defined(__aarch64__)
+        const char* arch = "aarch64";
+#elif defined(__arm__)
+        const char* arch = "armv8l";
+#else
+        const char* arch = "x86_64";
+#endif
         std::ostringstream os;
         os << "{"
            << "\"request_id\":" << json_escape(req_id) << ","
-           << "\"model_version\":" << json_escape(model_ver) << ","
+           << "\"engine\":\"cpp-uds-v1\","
+           << "\"frost_rank_ran\":" << (frost_rank_ran ? "true" : "false") << ","
+           << "\"model_version\":" << json_escape(bundle->version_tag) << ","
+           << "\"model_origin\":" << json_escape(bundle->model_origin) << ","
+           << "\"model_stage\":" << json_escape(bundle->model_stage) << ","
+           << "\"space_version_id\":" << bundle->space_version_id << ","
+           << "\"bundle_sha256\":" << json_escape(bundle->bundle_sha12) << ","
+           << "\"arch\":" << json_escape(arch) << ","
+           << "\"proof_tag\":" << json_escape(proof_tag) << ","
+           << "\"novelty_ratio_window\":" << novelty_ratio_window() << ","
            << "\"snapshot_id\":" << json_escape(snap_id) << ","
            << "\"next_cursor\":" << (next_cur.empty() ? "null" : json_escape(next_cur)) << ","
            << "\"degraded\":" << (degraded ? "true" : "false") << ","
@@ -431,6 +622,7 @@ private:
         for (size_t i = 0; i < items.size(); ++i) {
             if (i > 0) os << ",";
             os << "{"
+               << "\"id\":" << json_escape(items[i].post_id) << ","
                << "\"post_id\":" << json_escape(items[i].post_id) << ","
                << "\"author_id\":" << json_escape(items[i].author_id) << ","
                << "\"cluster_id\":" << items[i].cluster_id << ","

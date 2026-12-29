@@ -63,18 +63,24 @@ static void seed_items(FrostbiteEngine& eng, int count, int clusters = 5) {
 static void test_stampede() {
     Singleflight<int> sf;
     std::atomic<int> calls{0};
+    std::atomic<int> ready{0};
+    std::atomic<bool> go{false};
     std::vector<std::thread> threads;
     std::atomic<int> ok_count{0};
     for (int i = 0; i < 32; ++i) {
         threads.emplace_back([&]() {
+            ready.fetch_add(1);
+            while (!go.load()) std::this_thread::yield();
             auto r = sf.execute("hot-key", [&]() {
                 calls.fetch_add(1);
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                std::this_thread::sleep_for(std::chrono::milliseconds(15));
                 return Singleflight<int>::Result{true, 42, ""};
             });
             if (r.ok && r.value == 42) ok_count.fetch_add(1);
         });
     }
+    while (ready.load() < 32) std::this_thread::yield();
+    go.store(true);
     for (auto& t : threads) t.join();
     assert(calls.load() == 1);
     assert(ok_count.load() == 32);
@@ -209,7 +215,8 @@ static void test_clock_jump() {
 }
 
 static void test_uds_rebind() {
-    std::string sock = "/tmp/frostbite_test_rebind.sock";
+    const char* td = std::getenv("TMPDIR");
+    std::string sock = std::string(td && td[0] ? td : "/data/data/com.termux/files/usr/tmp") + "/frostbite_test_rebind.sock";
     for (int round = 0; round < 10; ++round) {
         pid_t pid = ::fork();
         assert(pid >= 0);

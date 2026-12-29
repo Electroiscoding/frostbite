@@ -224,7 +224,46 @@ struct ModelBundle {
     uint64_t created_unix_ms = 0;
     uint32_t flags = 0;
     std::string version_tag = "B0-coldstart";
+    std::string model_origin = "stage_b0_formula";
+    std::string model_stage = "B0";
+    std::string bundle_sha12 = "000000000000";
+    bool has_frost_rank_mlp = false;
     std::unordered_map<std::string, FbmTensor> tensors;
+
+    // Live quantized INT8 Frost-Rank MLP (32 -> 64 -> 32 -> 1) executed inside compute_top100().
+    bool score_frost_rank_int8(const float x32[32], float& out_score) const noexcept {
+        if (!has_frost_rank_mlp) return false;
+        auto run_layer = [&](const char* wname, const char* bname, const float* in, float* out, bool silu_act) -> bool {
+            auto wit = tensors.find(wname);
+            auto bit = tensors.find(bname);
+            if (wit == tensors.end() || bit == tensors.end()) return false;
+            const auto& w = wit->second;
+            const auto& b = bit->second;
+            if (w.shape.size() != 2 || w.dtype != 1 || b.dtype != 2) return false;
+            uint32_t rows = w.shape[0];
+            uint32_t cols = w.shape[1];
+            if (w.scales.size() < rows || b.raw.size() < static_cast<size_t>(rows) * 4) return false;
+            const int8_t* wi = reinterpret_cast<const int8_t*>(w.raw.data());
+            const float* bf = reinterpret_cast<const float*>(b.raw.data());
+            for (uint32_t r = 0; r < rows; ++r) {
+                float acc = bf[r];
+                float sc = w.scales[r];
+                const int8_t* row_w = wi + static_cast<size_t>(r) * cols;
+                for (uint32_t c = 0; c < cols; ++c) {
+                    acc += (static_cast<float>(row_w[c]) * sc) * in[c];
+                }
+                out[r] = silu_act ? (acc / (1.0f + std::exp(-acc))) : acc;
+            }
+            return true;
+        };
+        float h1[64]{}, h2[32]{}, y[1]{};
+        if (!run_layer("fc1.weight", "fc1.bias", x32, h1, true)) return false;
+        if (!run_layer("fc2.weight", "fc2.bias", h1, h2, true)) return false;
+        if (!run_layer("fc3.weight", "fc3.bias", h2, y, false)) return false;
+        if (!std::isfinite(y[0])) return false;
+        out_score = y[0];
+        return true;
+    }
 
     static bool verify_ed25519(const uint8_t* msg, size_t msg_len, const uint8_t* sig64, const uint8_t* pubkey32) {
         EVP_PKEY* pkey = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, pubkey32, 32);
@@ -242,7 +281,9 @@ struct ModelBundle {
     static std::shared_ptr<const ModelBundle> load_from_bytes(
         const std::vector<uint8_t>& buf,
         const uint8_t* pubkey32_or_null,
-        std::string& err_out) {
+        std::string& err_out,
+        const std::string& origin = "real_export",
+        const std::string& stage = "B1") {
         if (buf.size() < 128 || buf.size() > kMaxBundleBytes) {
             err_out = "invalid bundle size";
             return nullptr;
@@ -262,17 +303,17 @@ struct ModelBundle {
         std::memcpy(&plen, buf.data() + 40, 8);
         std::memcpy(&hcrc, buf.data() + 48, 4);
         std::memcpy(&pcrc, buf.data() + 52, 4);
-        if (fmt != 1 || 128 + plen != buf.size()) {
+        if (fmt != 1 || 128ULL + plen != static_cast<uint64_t>(buf.size())) {
             err_out = "header length mismatch";
             return nullptr;
         }
-        if (crc32c(buf.data(), 48) != hcrc || crc32c(buf.data() + 128, plen) != pcrc) {
+        if (crc32c(buf.data(), 48) != hcrc || crc32c(buf.data() + 128, static_cast<size_t>(plen)) != pcrc) {
             err_out = "crc32c mismatch";
             return nullptr;
         }
         if (pubkey32_or_null) {
             std::vector<uint8_t> signed_msg;
-            signed_msg.reserve(56 + 8 + plen);
+            signed_msg.reserve(56 + 8 + static_cast<size_t>(plen));
             signed_msg.insert(signed_msg.end(), buf.begin(), buf.begin() + 56);
             signed_msg.insert(signed_msg.end(), buf.begin() + 120, buf.end());
             if (!verify_ed25519(signed_msg.data(), signed_msg.size(), buf.data() + 56, pubkey32_or_null)) {
@@ -286,9 +327,12 @@ struct ModelBundle {
         bundle->created_unix_ms = ts;
         bundle->flags = flags;
         bundle->version_tag = "fbm-v" + std::to_string(svid);
+        bundle->model_origin = origin;
+        bundle->model_stage = stage;
+        bundle->bundle_sha12 = sha256_hex(std::string(reinterpret_cast<const char*>(buf.data()), buf.size())).substr(0, 12);
 
-        size_t pos = 128;
-        auto align64 = [](size_t p) { return (p + 63ULL) & ~size_t(63); };
+        uint64_t pos = 128;
+        auto align64 = [](uint64_t p) -> uint64_t { return (p + 63ULL) & ~uint64_t(63); };
         for (uint32_t t = 0; t < tcount; ++t) {
             if (pos + 2 > buf.size()) { err_out = "truncated tensor name len"; return nullptr; }
             uint16_t nlen = 0;
@@ -298,11 +342,11 @@ struct ModelBundle {
             pos += nlen;
             uint8_t dtype = buf[pos++];
             uint8_t ndim = buf[pos++];
-            if (pos + ndim * 4 + 4 > buf.size()) { err_out = "truncated dims"; return nullptr; }
+            if (pos + static_cast<uint64_t>(ndim) * 4 + 4 > buf.size()) { err_out = "truncated dims"; return nullptr; }
             FbmTensor tensor;
             tensor.name = tname;
             tensor.dtype = dtype;
-            size_t elem_count = 1;
+            uint64_t elem_count = 1;
             for (uint8_t d = 0; d < ndim; ++d) {
                 uint32_t dim = 0;
                 std::memcpy(&dim, buf.data() + pos, 4); pos += 4;
@@ -311,20 +355,24 @@ struct ModelBundle {
             }
             uint32_t nscales = 0;
             std::memcpy(&nscales, buf.data() + pos, 4); pos += 4;
-            if (pos + nscales * 4 > buf.size()) { err_out = "truncated scales"; return nullptr; }
+            if (pos + static_cast<uint64_t>(nscales) * 4 > buf.size()) { err_out = "truncated scales"; return nullptr; }
             tensor.scales.resize(nscales);
             if (nscales > 0) {
-                std::memcpy(tensor.scales.data(), buf.data() + pos, nscales * 4);
-                pos += nscales * 4;
+                std::memcpy(tensor.scales.data(), buf.data() + pos, static_cast<size_t>(nscales) * 4);
+                pos += static_cast<uint64_t>(nscales) * 4;
             }
             pos = 128 + align64(pos - 128);
-            size_t elem_bytes = (dtype == 2) ? 4 : 1;
-            size_t raw_bytes = elem_count * elem_bytes;
+            uint64_t elem_bytes = (dtype == 2) ? 4 : 1;
+            uint64_t raw_bytes = elem_count * elem_bytes;
             if (pos + raw_bytes > buf.size()) { err_out = "truncated tensor payload"; return nullptr; }
-            tensor.raw.assign(buf.begin() + pos, buf.begin() + pos + raw_bytes);
+            tensor.raw.assign(buf.begin() + static_cast<ptrdiff_t>(pos), buf.begin() + static_cast<ptrdiff_t>(pos + raw_bytes));
             pos = 128 + align64((pos - 128) + raw_bytes);
             bundle->tensors.emplace(std::move(tname), std::move(tensor));
         }
+        bundle->has_frost_rank_mlp =
+            bundle->tensors.count("fc1.weight") && bundle->tensors.count("fc1.bias") &&
+            bundle->tensors.count("fc2.weight") && bundle->tensors.count("fc2.bias") &&
+            bundle->tensors.count("fc3.weight") && bundle->tensors.count("fc3.bias");
         return bundle;
     }
 };

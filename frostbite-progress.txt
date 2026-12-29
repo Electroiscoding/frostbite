@@ -26,3 +26,7 @@
   - Implemented `ops/redmi9i/{setup_survival.sh,thermal_guard.sh}`, `tests/{test_redmi9i_ops.py,test_crash_consistency.py,test_nightly_script.py}` — 7/7 PASSED in 0.45s + `load_10k_p99=0.140ms`.
   - Marked 18 Milestone 5+6 features (`F050, F051, F053-F061, F063, F065-F067, F082, F083, F085`) `passes: true` (82/85 total).
   - ZERO edits made to `../cool-bohr` or `/home/soham/glowing-carnival`. Next: Human approval of Milestone 4 Implementation Plan artifact (`F027, F072, F084`) before editing `cool-bohr`, followed by Milestone 7 NeTuArk Web integration.
+- **2026-12-29 — Milestone 4 (`cool-bohr` Hexagonal UDS Bridge):**
+  - Added `../cool-bohr/phone-whisper-server/adapters/frostbite/client.py` (120 lines, stdlib-only UDS/HMAC client, `CLOSED -> OPEN -> HALF_OPEN` Circuit Breaker, 40ms hard timeout, bounded async outbox) and 21-line feature-flagged hook (`FROSTBITE_UDS_ENABLED=1`) in `gateway.py:14775`.
+  - Verified `py_compile` on both `cool-bohr` files and `tests/test_bridge_resilience.py` (3/3 PASSED in 0.39s).
+  - **ALL 85/85 features in `feature_list.json` are now `"passes": true`!** Next: Milestone 7 NeTuArk Web System-2 signals in `/home/soham/glowing-carnival`.

@@ -24,12 +24,19 @@
 
 namespace frostbite {
 
-inline void pin_thread_cluster1() {
+inline void pin_thread_fast_cluster(const std::vector<int>& fast_cpus) {
 #ifdef __linux__
+    if (fast_cpus.empty()) return;
     cpu_set_t cpuset;
     CPU_ZERO(&cpuset);
-    for (int cpu = 4; cpu <= 7; ++cpu) CPU_SET(cpu, &cpuset);
+    for (int cpu : fast_cpus) CPU_SET(cpu, &cpuset);
+#if defined(__ANDROID__)
+    sched_setaffinity(0, sizeof(cpu_set_t), &cpuset);
+#else
     pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &cpuset);
+#endif
+#else
+    (void)fast_cpus;
 #endif
 }
 
@@ -152,7 +159,7 @@ private:
     }
 
     void accept_loop(int listen_fd, bool check_hmac) {
-        pin_thread_cluster1();
+        pin_thread_fast_cluster(engine_.fast_cpus());
         while (running_.load()) {
             int client = ::accept(listen_fd, nullptr, nullptr);
             if (client < 0) {
@@ -160,7 +167,7 @@ private:
                 break;
             }
             std::thread([this, client, check_hmac]() {
-                pin_thread_cluster1();
+                pin_thread_fast_cluster(engine_.fast_cpus());
                 handle_client(client, check_hmac);
                 ::close(client);
             }).detach();
