@@ -104,6 +104,21 @@ public:
             std::string err;
             db_enabled_ = db_.open(db_path, err);
             sqlite_wal_integrity_ = db_enabled_ ? "wal_ok" : ("err:" + err);
+            if (db_enabled_) {
+                for (const auto& row : db_.load_active_items()) {
+                    ItemRecord rec;
+                    rec.post_id = row.post_id;
+                    rec.author_id = row.author_id;
+                    rec.cluster_id = row.cluster_id;
+                    rec.simhash64_val = row.simhash64_val;
+                    rec.created_ts_ms = row.created_ts_ms;
+                    rec.bridge_score = row.bridge_score;
+                    rec.rage_penalty = row.rage_penalty;
+                    rec.text_sha256 = row.text_sha256;
+                    std::memcpy(rec.vec.data, row.vec, 64);
+                    idx->upsert_item(std::move(rec));
+                }
+            }
             flusher_running_.store(true);
             flusher_thread_ = std::thread([this]() { flusher_loop(); });
         }
@@ -151,6 +166,28 @@ public:
 
     bool upsert_item(const JsonValue& body, std::string& post_id_out, std::string& err) {
         if (!body.is_obj()) { err = "body must be object"; return false; }
+        auto batch_it = body.obj_val.find("items");
+        if (batch_it != body.obj_val.end() && batch_it->second.is_arr()) {
+            size_t ok_cnt = 0;
+            for (const auto& item_j : batch_it->second.arr_val) {
+                std::string pid_i, err_i;
+                if (upsert_single_item(item_j, pid_i, err_i)) {
+                    post_id_out = pid_i;
+                    ++ok_cnt;
+                }
+            }
+            if (ok_cnt == 0 && !batch_it->second.arr_val.empty()) {
+                err = "all batch items failed validation";
+                return false;
+            }
+            post_id_out = std::to_string(ok_cnt);
+            return true;
+        }
+        return upsert_single_item(body, post_id_out, err);
+    }
+
+    bool upsert_single_item(const JsonValue& body, std::string& post_id_out, std::string& err) {
+        if (!body.is_obj()) { err = "body must be object"; return false; }
         std::string post_id = body.get_str("post_id");
         std::string author_id = body.get_str("author_id", "anon");
         std::string text = body.get_str("text");
@@ -190,6 +227,12 @@ public:
         }
 
         auto pair = get_active();
+        if (db_enabled_) {
+            db_.upsert_item_row(
+                rec.post_id, rec.author_id, rec.cluster_id, rec.simhash64_val,
+                pair->bundle->space_version_id, rec.vec.data, rec.created_ts_ms,
+                rec.bridge_score, rec.rage_penalty, rec.text_sha256);
+        }
         pair->index->upsert_item(std::move(rec));
         cache_.invalidate_all();
         post_id_out = post_id;
@@ -301,10 +344,19 @@ public:
             bypass_cache = (ctx_it->second.get_i64("bypass_cache", 0) != 0);
         }
 
+        std::vector<std::string> hint_ids;
+        auto hint_it = req.obj_val.find("candidate_hint_ids");
+        if (hint_it != req.obj_val.end() && hint_it->second.is_arr()) {
+            for (const auto& hv : hint_it->second.arr_val) {
+                if (hv.is_str() && !hv.str_val.empty()) hint_ids.push_back(hv.str_val);
+            }
+        }
+        bool has_hints = !hint_ids.empty();
+
         std::string cache_key = user_id + ":" + std::to_string(pair->bundle->space_version_id) + ":" + std::to_string(limit);
         std::vector<RankedSlot> cached_top100;
         bool should_refresh = false;
-        if (!bypass_cache && cache_.get(cache_key, cached_top100, should_refresh) && !should_refresh) {
+        if (!has_hints && !bypass_cache && cache_.get(cache_key, cached_top100, should_refresh) && !should_refresh) {
             std::vector<RankedSlot> live;
             for (const auto& s : cached_top100) {
                 if (!pair->index->is_deleted_id(s.post_id)) live.push_back(s);
@@ -315,9 +367,30 @@ public:
             return serialize_rank_response(req_id, pair->bundle, "cached", "", live, frost_rank_ran, false, ms);
         }
 
+        if (has_hints) {
+            auto top = compute_top100(user_id, pair, &hint_ids);
+            std::string snap_id = "snap-" + std::to_string(snapshot_seq_.fetch_add(1)) + "-" + std::to_string(pair->bundle->space_version_id);
+            snapshots_.put(snap_id, top.slots);
+            std::vector<RankedSlot> page1;
+            std::vector<uint32_t> shown_clusters;
+            for (const auto& s : top.slots) {
+                if (pair->index->is_deleted_id(s.post_id)) continue;
+                page1.push_back(s);
+                shown_clusters.push_back(s.cluster_id);
+                if (s.slot_type == "novelty") novelty_slot_hits_total_.fetch_add(1, std::memory_order_relaxed);
+                novelty_slot_denominator_total_.fetch_add(1, std::memory_order_relaxed);
+                if (page1.size() >= limit) break;
+            }
+            user_mem_.record_exposures(user_id, shown_clusters, monotonic_now_ms());
+            std::string next_cur = (top.slots.size() > page1.size()) ? (snap_id + ":" + std::to_string(page1.size())) : "";
+            double ms = (monotonic_now_sec() - t0) * 1000.0;
+            http_status = 200;
+            return serialize_rank_response(req_id, pair->bundle, snap_id, next_cur, page1, top.frost_rank_ran, false, ms);
+        }
+
         auto sf_res = singleflight_.execute(cache_key, [&]() -> Singleflight<Top100Result>::Result {
             double c0 = monotonic_now_sec();
-            auto top = compute_top100(user_id, pair);
+            auto top = compute_top100(user_id, pair, nullptr);
             double delta = monotonic_now_sec() - c0;
             cache_.put(cache_key, top.slots, 30.0, delta);
             return Singleflight<Top100Result>::Result{true, std::move(top), ""};
@@ -491,7 +564,7 @@ private:
         return 0.0;
     }
 
-    Top100Result compute_top100(const std::string& user_id, const std::shared_ptr<ActiveModelPair>& pair) {
+    Top100Result compute_top100(const std::string& user_id, const std::shared_ptr<ActiveModelPair>& pair, const std::vector<std::string>* hint_ids = nullptr) {
         Top100Result result;
         size_t total = pair->index->active_count();
         if (total == 0) return result;
@@ -500,11 +573,19 @@ private:
         Vec64i8 query = user_mem_.update_and_get_query(user_id, nullptr, 0.0f, now_ms);
 
         std::vector<ItemRecord> pool;
-        if (total < 50) {
-            pool = pair->index->get_all_active();
-        } else {
-            auto hits = pair->index->search(query, 200);
-            for (auto& h : hits) pool.push_back(std::move(h.second));
+        if (hint_ids && !hint_ids->empty()) {
+            for (const auto& pid : *hint_ids) {
+                ItemRecord rec;
+                if (pair->index->find_by_post_id(pid, rec)) pool.push_back(std::move(rec));
+            }
+        }
+        if (pool.empty()) {
+            if (total < 50) {
+                pool = pair->index->get_all_active();
+            } else {
+                auto hits = pair->index->search(query, 200);
+                for (auto& h : hits) pool.push_back(std::move(h.second));
+            }
         }
 
         struct ScoredCand {
@@ -562,16 +643,19 @@ private:
             }
         }
 
+        bool has_hints = (hint_ids && !hint_ids->empty());
         for (const auto& c : scored) {
             if (result.slots.size() >= 100) break;
-            if (!c.item.text_sha256.empty() && seen_sha.count(c.item.text_sha256)) continue;
-            bool sim_dup = false;
-            for (uint64_t sh : seen_simhash) {
-                if (hamming64(sh, c.item.simhash64_val) <= 3) { sim_dup = true; break; }
+            if (!has_hints) {
+                if (!c.item.text_sha256.empty() && seen_sha.count(c.item.text_sha256)) continue;
+                bool sim_dup = false;
+                for (uint64_t sh : seen_simhash) {
+                    if (hamming64(sh, c.item.simhash64_val) <= 3) { sim_dup = true; break; }
+                }
+                if (sim_dup) continue;
+                if (result.slots.size() < 20 && author_counts[c.item.author_id] >= 2) continue;
+                if (multi_cluster && result.slots.size() < 10 && cluster_counts_10[c.item.cluster_id] >= 3) continue;
             }
-            if (sim_dup) continue;
-            if (result.slots.size() < 20 && author_counts[c.item.author_id] >= 2) continue;
-            if (multi_cluster && result.slots.size() < 10 && cluster_counts_10[c.item.cluster_id] >= 3) continue;
 
             if (!c.item.text_sha256.empty()) seen_sha.insert(c.item.text_sha256);
             seen_simhash.push_back(c.item.simhash64_val);

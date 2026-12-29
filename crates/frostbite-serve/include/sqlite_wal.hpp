@@ -55,7 +55,12 @@ public:
             "user_id TEXT PRIMARY KEY, u_slow BLOB NOT NULL, u_fast BLOB NOT NULL,"
             "e_pivot REAL NOT NULL DEFAULT 0.0, last_ts_ms INTEGER NOT NULL DEFAULT 0);"
             "CREATE TABLE IF NOT EXISTS item_tombstones ("
-            "post_id TEXT PRIMARY KEY, deleted_ts INTEGER NOT NULL);";
+            "post_id TEXT PRIMARY KEY, deleted_ts INTEGER NOT NULL);"
+            "CREATE TABLE IF NOT EXISTS items ("
+            "post_id TEXT PRIMARY KEY, author_id TEXT NOT NULL, cluster_id INTEGER DEFAULT 0,"
+            "simhash64 INTEGER DEFAULT 0, space_version_id INTEGER NOT NULL DEFAULT 1,"
+            "vec_int8 BLOB, created_ts INTEGER NOT NULL, bridge_score REAL DEFAULT 0.5,"
+            "rage_penalty REAL DEFAULT 0.0, text_sha256 TEXT DEFAULT '');";
         return exec_unlocked(schema, err);
     }
 
@@ -122,6 +127,83 @@ public:
         return exec_unlocked("COMMIT;", err);
     }
 
+    bool upsert_item_row(
+        const std::string& post_id,
+        const std::string& author_id,
+        uint32_t cluster_id,
+        uint64_t simhash64_val,
+        uint64_t space_version_id,
+        const int8_t* vec64,
+        int64_t created_ts_ms,
+        float bridge_score,
+        float rage_penalty,
+        const std::string& text_sha256) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!db_) return true;
+        sqlite3_stmt* stmt = nullptr;
+        const char* sql =
+            "INSERT OR REPLACE INTO items "
+            "(post_id, author_id, cluster_id, simhash64, space_version_id, vec_int8, created_ts, bridge_score, rage_penalty, text_sha256) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?);";
+        if (fn_prepare_v2_(db_, sql, -1, &stmt, nullptr) != 0) return false;
+        fn_bind_text_(stmt, 1, post_id.c_str(), static_cast<int>(post_id.size()), reinterpret_cast<void*>(-1));
+        fn_bind_text_(stmt, 2, author_id.c_str(), static_cast<int>(author_id.size()), reinterpret_cast<void*>(-1));
+        fn_bind_int_(stmt, 3, static_cast<int>(cluster_id));
+        fn_bind_int64_(stmt, 4, static_cast<int64_t>(simhash64_val));
+        fn_bind_int64_(stmt, 5, static_cast<int64_t>(space_version_id));
+        fn_bind_blob_(stmt, 6, vec64, 64, reinterpret_cast<void*>(-1));
+        fn_bind_int64_(stmt, 7, created_ts_ms);
+        fn_bind_double_(stmt, 8, bridge_score);
+        fn_bind_double_(stmt, 9, rage_penalty);
+        fn_bind_text_(stmt, 10, text_sha256.c_str(), static_cast<int>(text_sha256.size()), reinterpret_cast<void*>(-1));
+        fn_step_(stmt);
+        fn_finalize_(stmt);
+        return true;
+    }
+
+    struct PersistedItemRow {
+        std::string post_id;
+        std::string author_id;
+        uint32_t cluster_id = 0;
+        uint64_t simhash64_val = 0;
+        int64_t created_ts_ms = 0;
+        float bridge_score = 0.5f;
+        float rage_penalty = 0.0f;
+        std::string text_sha256;
+        int8_t vec[64]{};
+    };
+
+    std::vector<PersistedItemRow> load_active_items() {
+        std::lock_guard<std::mutex> lk(mu_);
+        std::vector<PersistedItemRow> out;
+        if (!db_ || !fn_column_text_) return out;
+        const char* sql =
+            "SELECT post_id, author_id, cluster_id, simhash64, vec_int8, created_ts, bridge_score, rage_penalty, text_sha256 "
+            "FROM items WHERE post_id NOT IN (SELECT post_id FROM item_tombstones);";
+        sqlite3_stmt* stmt = nullptr;
+        if (fn_prepare_v2_(db_, sql, -1, &stmt, nullptr) != 0) return out;
+        while (fn_step_(stmt) == 100 /* SQLITE_ROW */) {
+            PersistedItemRow r;
+            const unsigned char* p0 = fn_column_text_(stmt, 0);
+            const unsigned char* p1 = fn_column_text_(stmt, 1);
+            r.post_id = p0 ? reinterpret_cast<const char*>(p0) : "";
+            r.author_id = p1 ? reinterpret_cast<const char*>(p1) : "anon";
+            r.cluster_id = static_cast<uint32_t>(fn_column_int_(stmt, 2));
+            r.simhash64_val = static_cast<uint64_t>(fn_column_int64_(stmt, 3));
+            const void* blob = fn_column_blob_(stmt, 4);
+            int blen = fn_column_bytes_(stmt, 4);
+            if (blob && blen == 64) std::memcpy(r.vec, blob, 64);
+            r.created_ts_ms = fn_column_int64_(stmt, 5);
+            r.bridge_score = static_cast<float>(fn_column_double_(stmt, 6));
+            r.rage_penalty = static_cast<float>(fn_column_double_(stmt, 7));
+            const unsigned char* p8 = fn_column_text_(stmt, 8);
+            r.text_sha256 = p8 ? reinterpret_cast<const char*>(p8) : "";
+            if (!r.post_id.empty()) out.push_back(std::move(r));
+        }
+        fn_finalize_(stmt);
+        return out;
+    }
+
     bool purge_user_rtbf(const std::string& user_id, std::string& err) {
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_) return true;
@@ -153,9 +235,16 @@ private:
     int (*fn_reset_)(sqlite3_stmt*) = nullptr;
     int (*fn_finalize_)(sqlite3_stmt*) = nullptr;
     int (*fn_bind_text_)(sqlite3_stmt*, int, const char*, int, void*) = nullptr;
+    int (*fn_bind_blob_)(sqlite3_stmt*, int, const void*, int, void*) = nullptr;
     int (*fn_bind_int64_)(sqlite3_stmt*, int, int64_t) = nullptr;
     int (*fn_bind_int_)(sqlite3_stmt*, int, int) = nullptr;
     int (*fn_bind_double_)(sqlite3_stmt*, int, double) = nullptr;
+    const unsigned char* (*fn_column_text_)(sqlite3_stmt*, int) = nullptr;
+    const void* (*fn_column_blob_)(sqlite3_stmt*, int) = nullptr;
+    int (*fn_column_bytes_)(sqlite3_stmt*, int) = nullptr;
+    int (*fn_column_int_)(sqlite3_stmt*, int) = nullptr;
+    int64_t (*fn_column_int64_)(sqlite3_stmt*, int) = nullptr;
+    double (*fn_column_double_)(sqlite3_stmt*, int) = nullptr;
     const char* (*fn_errmsg_)(sqlite3*) = nullptr;
 
     bool load_symbols(std::string& err) {
@@ -171,11 +260,18 @@ private:
             !sym(fn_exec_, "sqlite3_exec") || !sym(fn_prepare_v2_, "sqlite3_prepare_v2") ||
             !sym(fn_step_, "sqlite3_step") || !sym(fn_reset_, "sqlite3_reset") ||
             !sym(fn_finalize_, "sqlite3_finalize") || !sym(fn_bind_text_, "sqlite3_bind_text") ||
-            !sym(fn_bind_int64_, "sqlite3_bind_int64") || !sym(fn_bind_int_, "sqlite3_bind_int") ||
-            !sym(fn_bind_double_, "sqlite3_bind_double") || !sym(fn_errmsg_, "sqlite3_errmsg")) {
+            !sym(fn_bind_blob_, "sqlite3_bind_blob") || !sym(fn_bind_int64_, "sqlite3_bind_int64") ||
+            !sym(fn_bind_int_, "sqlite3_bind_int") || !sym(fn_bind_double_, "sqlite3_bind_double") ||
+            !sym(fn_errmsg_, "sqlite3_errmsg")) {
             err = "missing sqlite3 symbols";
             return false;
         }
+        sym(fn_column_text_, "sqlite3_column_text");
+        sym(fn_column_blob_, "sqlite3_column_blob");
+        sym(fn_column_bytes_, "sqlite3_column_bytes");
+        sym(fn_column_int_, "sqlite3_column_int");
+        sym(fn_column_int64_, "sqlite3_column_int64");
+        sym(fn_column_double_, "sqlite3_column_double");
         return true;
     }
 
