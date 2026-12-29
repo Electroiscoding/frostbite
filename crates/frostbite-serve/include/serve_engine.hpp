@@ -314,7 +314,7 @@ public:
         std::string req_id = req.get_str("request_id", "req-0");
         std::string user_id = req.get_str("user_id", "guest");
         std::string cursor = req.get_str("cursor_token", "");
-        size_t limit = static_cast<size_t>(std::max<int64_t>(1, std::min<int64_t>(50, req.get_i64("limit", 20))));
+        size_t limit = static_cast<size_t>(std::max<int64_t>(1, std::min<int64_t>(200, req.get_i64("limit", 20))));
 
         auto pair = get_active();
         bool frost_rank_ran = pair->bundle->has_frost_rank_mlp;
@@ -645,7 +645,7 @@ private:
 
         bool has_hints = (hint_ids && !hint_ids->empty());
         for (const auto& c : scored) {
-            if (result.slots.size() >= 100) break;
+            if (result.slots.size() >= 200) break;
             if (!has_hints) {
                 if (!c.item.text_sha256.empty() && seen_sha.count(c.item.text_sha256)) continue;
                 bool sim_dup = false;
