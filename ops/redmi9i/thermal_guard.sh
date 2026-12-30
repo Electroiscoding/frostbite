@@ -45,8 +45,8 @@ if [[ -z "$BAT_CAP" && -r /sys/class/power_supply/battery/capacity ]]; then
 fi
 [[ -z "$BAT_CAP" ]] && BAT_CAP=65
 
-CPU_CUR_KHZ=0
-if [[ -r /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq ]]; then
+CPU_CUR_KHZ="${CPU_KHZ:-0}"
+if [[ "$CPU_CUR_KHZ" -eq 0 && -r /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq ]]; then
   CPU_CUR_KHZ="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || echo 0)"
 fi
 C2_ACTIVE=0

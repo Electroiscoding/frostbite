@@ -249,6 +249,26 @@ public:
         if (media_url.empty() && prev.exists) media_url = prev.media_url;
         std::string media_type = body.get_str("media_type");
         if (media_type.empty() && prev.exists) media_type = prev.media_type;
+        std::string media_thumb_urls = "[]";
+        auto th_it = body.obj_val.find("media_thumb_urls");
+        if (th_it != body.obj_val.end() && th_it->second.is_arr() && !th_it->second.arr_val.empty()) {
+            std::string arr_json = "[";
+            size_t cnt = 0;
+            for (const auto& el : th_it->second.arr_val) {
+                if (!el.is_str() || el.str_val.empty()) continue;
+                if (cnt >= 3) break;
+                if (cnt > 0) arr_json += ",";
+                arr_json += json_escape(el.str_val);
+                ++cnt;
+            }
+            arr_json += "]";
+            if (cnt > 0) media_thumb_urls = arr_json;
+        } else if (th_it != body.obj_val.end() && th_it->second.is_str() && !th_it->second.str_val.empty() && th_it->second.str_val != "[]") {
+            media_thumb_urls = th_it->second.str_val;
+        }
+        if ((media_thumb_urls == "[]" || media_thumb_urls.empty()) && prev.exists && !prev.media_thumb_urls.empty() && prev.media_thumb_urls != "[]") {
+            media_thumb_urls = prev.media_thumb_urls;
+        }
 
         bool has_cluster_in = (body.obj_val.find("cluster_id") != body.obj_val.end());
         uint32_t eff_cluster = has_cluster_in ? static_cast<uint32_t>(body.get_i64("cluster_id", 0))
@@ -323,7 +343,7 @@ public:
                 rec.post_id, rec.author_id, rec.cluster_id, rec.simhash64_val,
                 pair->bundle->space_version_id, rec.vec.data, base_vec.data, rec.created_ts_ms,
                 rec.bridge_score, rec.rage_penalty, rec.text_sha256, eff_raw_text, media_url, media_type,
-                topic_bucket, subtopic_slug, canonical_tags, topic_conf, topic_source, topic_ts_ms, topic_vec_fused);
+                topic_bucket, subtopic_slug, canonical_tags, topic_conf, topic_source, topic_ts_ms, topic_vec_fused, media_thumb_urls);
         }
         pair->index->upsert_item(std::move(rec));
         cache_.invalidate_all();

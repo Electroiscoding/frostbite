@@ -74,7 +74,8 @@ public:
             "ALTER TABLE items ADD COLUMN topic_conf REAL DEFAULT 0.0;",
             "ALTER TABLE items ADD COLUMN topic_source TEXT DEFAULT '';",
             "ALTER TABLE items ADD COLUMN topic_ts_ms INTEGER DEFAULT 0;",
-            "ALTER TABLE items ADD COLUMN topic_vec_fused INTEGER DEFAULT 0;"
+            "ALTER TABLE items ADD COLUMN topic_vec_fused INTEGER DEFAULT 0;",
+            "ALTER TABLE items ADD COLUMN media_thumb_urls TEXT DEFAULT '[]';"
         };
         std::string ig;
         for (const char* a : alters) exec_unlocked(a, ig);
@@ -179,6 +180,7 @@ public:
         std::string raw_text;
         std::string media_url;
         std::string media_type;
+        std::string media_thumb_urls = "[]";
         int topic_bucket = -1;
         std::string subtopic_slug;
         std::string canonical_tags;
@@ -200,7 +202,8 @@ public:
             "SELECT cluster_id, simhash64, created_ts, text_sha256, COALESCE(raw_text,''), "
             "COALESCE(media_url,''), COALESCE(media_type,''), COALESCE(topic_bucket,-1), "
             "COALESCE(subtopic_slug,''), COALESCE(canonical_tags,''), COALESCE(topic_conf,0.0), "
-            "COALESCE(topic_source,''), COALESCE(topic_ts_ms,0), COALESCE(topic_vec_fused,0), base_vec_int8, vec_int8 "
+            "COALESCE(topic_source,''), COALESCE(topic_ts_ms,0), COALESCE(topic_vec_fused,0), "
+            "COALESCE(media_thumb_urls,'[]'), base_vec_int8, vec_int8 "
             "FROM items WHERE post_id = ? LIMIT 1;";
         sqlite3_stmt* stmt = nullptr;
         if (fn_prepare_v2_(db_, sql, -1, &stmt, nullptr) != 0) return m;
@@ -225,14 +228,16 @@ public:
             m.topic_source = col_str(11);
             m.topic_ts_ms = fn_column_int64_(stmt, 12);
             m.topic_vec_fused = fn_column_int_(stmt, 13);
-            const void* b = fn_column_blob_(stmt, 14);
-            int blen = fn_column_bytes_(stmt, 14);
+            m.media_thumb_urls = col_str(14);
+            if (m.media_thumb_urls.empty()) m.media_thumb_urls = "[]";
+            const void* b = fn_column_blob_(stmt, 15);
+            int blen = fn_column_bytes_(stmt, 15);
             if (b && blen == 64) {
                 std::memcpy(m.base_vec, b, 64);
                 m.has_base_vec = true;
             }
-            const void* vb = fn_column_blob_(stmt, 15);
-            int vlen = fn_column_bytes_(stmt, 15);
+            const void* vb = fn_column_blob_(stmt, 16);
+            int vlen = fn_column_bytes_(stmt, 16);
             if (vb && vlen == 64) {
                 std::memcpy(m.vec, vb, 64);
                 m.has_vec = true;
@@ -263,7 +268,8 @@ public:
         double topic_conf = 0.0,
         const std::string& topic_source = "",
         int64_t topic_ts_ms = 0,
-        int topic_vec_fused = 0) {
+        int topic_vec_fused = 0,
+        const std::string& media_thumb_urls = "[]") {
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_) return true;
         sqlite3_stmt* stmt = nullptr;
@@ -271,8 +277,8 @@ public:
             "INSERT INTO items "
             "(post_id, author_id, cluster_id, simhash64, space_version_id, vec_int8, base_vec_int8, "
             " created_ts, bridge_score, rage_penalty, text_sha256, raw_text, media_url, media_type, "
-            " topic_bucket, subtopic_slug, canonical_tags, topic_conf, topic_source, topic_ts_ms, topic_vec_fused) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            " topic_bucket, subtopic_slug, canonical_tags, topic_conf, topic_source, topic_ts_ms, topic_vec_fused, media_thumb_urls) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(post_id) DO UPDATE SET "
             " author_id=excluded.author_id, cluster_id=excluded.cluster_id, simhash64=excluded.simhash64, "
             " space_version_id=excluded.space_version_id, vec_int8=excluded.vec_int8, base_vec_int8=excluded.base_vec_int8, "
@@ -280,7 +286,7 @@ public:
             " text_sha256=excluded.text_sha256, raw_text=excluded.raw_text, media_url=excluded.media_url, media_type=excluded.media_type, "
             " topic_bucket=excluded.topic_bucket, subtopic_slug=excluded.subtopic_slug, canonical_tags=excluded.canonical_tags, "
             " topic_conf=excluded.topic_conf, topic_source=excluded.topic_source, topic_ts_ms=excluded.topic_ts_ms, "
-            " topic_vec_fused=excluded.topic_vec_fused;";
+            " topic_vec_fused=excluded.topic_vec_fused, media_thumb_urls=excluded.media_thumb_urls;";
         if (fn_prepare_v2_(db_, sql, -1, &stmt, nullptr) != 0) return false;
         fn_bind_text_(stmt, 1, post_id.c_str(), static_cast<int>(post_id.size()), reinterpret_cast<void*>(-1));
         fn_bind_text_(stmt, 2, author_id.c_str(), static_cast<int>(author_id.size()), reinterpret_cast<void*>(-1));
@@ -303,6 +309,8 @@ public:
         fn_bind_text_(stmt, 19, topic_source.c_str(), static_cast<int>(topic_source.size()), reinterpret_cast<void*>(-1));
         fn_bind_int64_(stmt, 20, topic_ts_ms);
         fn_bind_int_(stmt, 21, topic_vec_fused);
+        const std::string& eff_thumbs = media_thumb_urls.empty() ? std::string("[]") : media_thumb_urls;
+        fn_bind_text_(stmt, 22, eff_thumbs.c_str(), static_cast<int>(eff_thumbs.size()), reinterpret_cast<void*>(-1));
         fn_step_(stmt);
         fn_finalize_(stmt);
         return true;

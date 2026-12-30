@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 import hashlib, json, os, re, sqlite3, stat, time
 import urllib.error, urllib.request
 
-_TEXT_FALLBACKS = ("qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant")
-_VISION_FALLBACKS = ("qwen/qwen3.8-27b", "meta-llama/llama-4-scout-17b-16e-instruct")
+_TEXT_FALLBACKS = ("qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b")
+_VISION_FALLBACKS = ("qwen/qwen3.8-27b",)
 _INJECTION_PATTERNS = re.compile(
     r"(https?://\S+|<[^>]+>|ignore\s+previous|system:|assistant:|curl\b|wget\b|rm\s+-rf|constitution)",
     re.IGNORECASE,
@@ -327,3 +327,32 @@ def call_groq_json(
 
     _record_ledger(con, purpose, ok=False, cooldown_ms=6 * 3600 * 1000)
     return GroqResult(ok=False, status="no_compatible_model", http_code=404)
+
+
+def call_groq_vision_json(
+    con: sqlite3.Connection,
+    prompt_text: str,
+    image_urls: list[str],
+    api_retired: bool = False,
+    max_tokens: int = 192,
+    allowed_buckets: set[str] | None = None,
+    transport=None,
+) -> GroqResult:
+    """Multimodal Groq vision JSON call supporting up to 3 image URLs/data-URIs (<= 20 MB each)."""
+    valid_imgs: list[str] = []
+    for u in (image_urls or [])[:3]:
+        if isinstance(u, str) and u.strip() and len(u.encode("utf-8")) <= 20 * 1024 * 1024:
+            valid_imgs.append(u.strip())
+    if not valid_imgs:
+        return GroqResult(ok=False, status="no_images")
+    content = [{"type": "text", "text": prompt_text}] + [
+        {"type": "image_url", "image_url": {"url": u}} for u in valid_imgs
+    ]
+    msgs = [
+        {"role": "system", "content": "Return strict JSON with keys: topic_bucket, subtopic_slug, canonical_tags, caption, confidence."},
+        {"role": "user", "content": content},
+    ]
+    return call_groq_json(
+        con, "vision", msgs, api_retired=api_retired,
+        max_tokens=max_tokens, allowed_buckets=allowed_buckets, transport=transport,
+    )

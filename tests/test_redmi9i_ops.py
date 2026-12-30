@@ -35,7 +35,7 @@ def test_ram_ceiling():
 def test_thermal_guard():
     r1 = subprocess.run(
         ["bash", "ops/redmi9i/thermal_guard.sh"],
-        env={**os.environ, "SOC_TEMP_C": "40", "BAT_TEMP_C": "32", "BAT_CAP": "60", "DRY_RUN": "1"},
+        env={**os.environ, "SOC_TEMP_C": "40", "BAT_TEMP_C": "32", "BAT_CAP": "60", "CPU_KHZ": "2000000", "DRY_RUN": "1"},
         capture_output=True, text=True, check=True,
     )
     assert "action=NORMAL" in r1.stdout and "ef_search=64" in r1.stdout

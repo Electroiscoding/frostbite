@@ -485,11 +485,14 @@ def poll_once_topics(
         con.close()
         return {"stage": st["stage"], "classified": 0}
 
+    order_sql = "CASE WHEN COALESCE(i.raw_text,'') != '' THEN 0 ELSE 1 END"
+    if "created_ts" in cols:
+        order_sql += ", i.created_ts DESC"
     rows = con.execute(
         "SELECT i.post_id, COALESCE(i.raw_text,''), COALESCE(i.text_sha256,''), COALESCE(m.canonical_json,'') "
         "FROM items i LEFT JOIN item_media_features m ON i.post_id = m.post_id "
         "WHERE COALESCE(i.topic_bucket, -1) < 0 AND i.post_id NOT IN (SELECT post_id FROM item_tombstones) "
-        "ORDER BY CASE WHEN COALESCE(i.raw_text,'') != '' THEN 0 ELSE 1 END, i.created_ts DESC LIMIT ?",
+        f"ORDER BY {order_sql} LIMIT ?",
         (limit,),
     ).fetchall()
 
