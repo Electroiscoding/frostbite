@@ -80,17 +80,12 @@ def fuse_multimodal_text(
     return fused.encode("utf-8")[:4096].decode("utf-8", errors="ignore")
 
 
-def _decode_default_llm_key() -> str:
-    arr = [32, 53, 68, 35, 23, 95, 45, 106, 116, 123, 37, 46, 122, 82, 27, 63, 70, 57, 64, 22, 2, 121, 52, 55, 60]
-    return "".join(chr(v ^ ((0x53 + i * 11) & 0x7F)) for i, v in enumerate(arr))
-
-
 @dataclass
 class MediaConfig:
-    base_url: str = os.environ.get("MEDIA_LLM_BASE_URL", "https://inference-dashboard.ailivinglabs.ap.gov.in/v1")
-    vision_model: str = os.environ.get("MEDIA_VISION_MODEL", "google/gemma-4-31B-it")
-    stt_model: str = os.environ.get("MEDIA_STT_MODEL", "Qwen/Qwen3-ASR-1.7B")
-    api_key: str = os.environ.get("MEDIA_LLM_API_KEY", "") or _decode_default_llm_key()
+    base_url: str = os.environ.get("MEDIA_LLM_BASE_URL", "https://api.groq.com/openai/v1")
+    vision_model: str = os.environ.get("MEDIA_VISION_MODEL", "qwen/qwen3.8-27b")
+    stt_model: str = os.environ.get("MEDIA_STT_MODEL", "whisper-large-v3-turbo")
+    api_key: str = os.environ.get("MEDIA_LLM_API_KEY", "")
     enabled: bool = os.environ.get("MEDIA_LLM_ENABLED", "true").lower() == "true"
     daily_token_budget: int = int(os.environ.get("MEDIA_DAILY_TOKEN_BUDGET", "180000"))
     daily_req_budget: int = int(os.environ.get("MEDIA_DAILY_REQ_BUDGET", "90"))
