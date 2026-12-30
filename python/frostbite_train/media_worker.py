@@ -3,6 +3,10 @@ from __future__ import annotations
 import argparse, http.client, io, json, os, re, signal, socket, sqlite3, sys, time, urllib.error, urllib.request
 import numpy as np
 
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
 _RUNNING = True
 signal.signal(signal.SIGTERM, lambda *_: globals().__setitem__("_RUNNING", False))
 signal.signal(signal.SIGINT, lambda *_: globals().__setitem__("_RUNNING", False))
@@ -135,24 +139,16 @@ def run_frost_vision_local(img_u8: np.ndarray) -> tuple[dict, np.ndarray]:
     }, vec
 
 
-def call_groq_caption(api_key: str, post_id: str) -> dict | None:
-    body = json.dumps({
-        "model": "qwen/qwen3.8-27b",
-        "reasoning_effort": "none",
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": "Return JSON with keys: topic, style, safety."},
-            {"role": "user", "content": f"Summarize media metadata for post_id={post_id}"},
-        ],
-        "max_tokens": 96,
-    }).encode("utf-8")
-    req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", data=body, headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"})
-    try:
-        with urllib.request.urlopen(req, timeout=8) as r:
-            res = json.loads(json.loads(r.read().decode("utf-8"))["choices"][0]["message"]["content"])
-            return {k: sanitize_canon(v) for k, v in res.items()}
-    except Exception:
-        return None
+def call_groq_caption(con: sqlite3.Connection, post_id: str, api_retired: bool = False, transport=None) -> dict | None:
+    from python.frostbite_train.groq_client import call_groq_json
+    msgs = [
+        {"role": "system", "content": "Return JSON with keys: topic, style, safety."},
+        {"role": "user", "content": f"Summarize media metadata for post_id={post_id}"},
+    ]
+    res = call_groq_json(con, "vision", msgs, api_retired=api_retired, max_tokens=96, transport=transport)
+    if res.ok and res.data:
+        return {k: sanitize_canon(v) for k, v in res.data.items()}
+    return None
 
 
 def advance_vision_state(con: sqlite3.Connection, shadow_acc: float = 0.85, msprt_pass: bool = True, psi: float = 0.02) -> dict:
@@ -200,7 +196,8 @@ def poll_once(db_path: str, uds_path: str = "") -> tuple[str, int]:
     con.execute("PRAGMA busy_timeout = 5000;")
     ensure_tables(con)
     st = advance_vision_state(con)
-    api_key = os.environ.get("MEDIA_LLM_API_KEY", "").strip()
+    from python.frostbite_train.groq_client import load_groq_key
+    api_key, _ = load_groq_key()
     allow_groq = bool(api_key) and (not st["api_retired"]) and st["stage"] in ("GROQ_ACTIVE", "CANARY_HYBRID")
     rows = con.execute(
         "SELECT i.post_id, i.author_id, COALESCE(i.media_url,'') FROM items i "
@@ -224,7 +221,7 @@ def poll_once(db_path: str, uds_path: str = "") -> tuple[str, int]:
             canon, status = json.dumps(vis, sort_keys=True), "SOVEREIGN_LOCAL"
             if allow_groq and calls < 5:
                 calls += 1
-                res = call_groq_caption(api_key, str(pid))
+                res = call_groq_caption(con, str(pid), api_retired=bool(st["api_retired"]))
                 if res:
                     vis["groq"] = res
                     canon, status = json.dumps(vis, sort_keys=True), "groq_labeled"
@@ -237,7 +234,13 @@ def poll_once(db_path: str, uds_path: str = "") -> tuple[str, int]:
         processed += 1
     con.commit()
     con.close()
-    return st["stage"], processed
+    topic_res = {"classified": 0, "stage": "INIT"}
+    try:
+        from python.frostbite_train.topic_classifier import poll_once_topics
+        topic_res = poll_once_topics(db_path, uds_path, limit=10)
+    except Exception as exc:
+        print(f"media_worker: topic poll err: {exc}", flush=True)
+    return f"{st['stage']}|topic={topic_res.get('stage')}", processed + int(topic_res.get("classified", 0))
 
 
 def main() -> int:

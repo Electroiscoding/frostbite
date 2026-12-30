@@ -268,6 +268,16 @@ private:
             send_http(fd, 200, "{\"status\":\"ok\",\"post_id\":" + json_escape(pid) + "}");
             return;
         }
+        if (method == "POST" && path == "/v1/items/update_topic") {
+            JsonValue j;
+            std::string err;
+            if (!JsonParser::parse(body, j, err) || !engine_.update_item_topic(j, err)) {
+                send_http(fd, 400, "{\"error\":" + json_escape(err) + "}");
+                return;
+            }
+            send_http(fd, 200, "{\"status\":\"ok\"}");
+            return;
+        }
         if (method == "POST" && path == "/v1/models/reload") {
             JsonValue j;
             std::string err;

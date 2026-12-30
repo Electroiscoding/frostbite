@@ -71,6 +71,22 @@ def main() -> int:
 
     cutoff_ms = int((time.time() - (7 if args.emergency_gc else args.prune_days) * 86400) * 1000)
     con.execute("DELETE FROM events WHERE server_ts_ms < ?", (cutoff_ms,))
+    seen_cutoff_ms = int((time.time() - 21600) * 1000)
+    for tbl, q in (
+        ("seen_posts", ("DELETE FROM seen_posts WHERE seen_ts_ms < ?", (seen_cutoff_ms,))),
+        ("seen_posts", ("DELETE FROM seen_posts WHERE rowid IN (SELECT rowid FROM seen_posts ORDER BY seen_ts_ms DESC LIMIT -1 OFFSET 20000)", ())),
+        ("topic_distill_pool", ("DELETE FROM topic_distill_pool WHERE rowid IN (SELECT rowid FROM topic_distill_pool ORDER BY created_ts_ms DESC LIMIT -1 OFFSET 6000)", ())),
+        ("vision_distill_pool", ("DELETE FROM vision_distill_pool WHERE rowid IN (SELECT rowid FROM vision_distill_pool ORDER BY created_ts DESC LIMIT -1 OFFSET 6000)", ())),
+    ):
+        try:
+            con.execute(q[0], q[1])
+        except sqlite3.OperationalError:
+            pass
+    try:
+        ledger_cutoff = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 60 * 86400))
+        con.execute("DELETE FROM groq_usage_ledger WHERE day_utc < ?", (ledger_cutoff,))
+    except sqlite3.OperationalError:
+        pass
     con.commit()
     if args.checkpoint_truncate:
         try:

@@ -1,0 +1,196 @@
+{
+  "version": "1.0.0",
+  "buckets": [
+    {
+      "id": 0,
+      "slug": "general_misc",
+      "anchor_tokens": "general misc thoughts conversation update post",
+      "positive_clues": [],
+      "negative_clues": []
+    },
+    {
+      "id": 1,
+      "slug": "astronomy_space",
+      "anchor_tokens": "astronomy space astrophysics telescope galaxy cosmos orbit",
+      "positive_clues": [
+        "astronomy", "telescope", "nebula", "galaxy", "exoplanet", "redshift", "orbit",
+        "supernova", "betelgeuse", "uranus", "saturn", "jupiter", "mars", "moon",
+        "asteroid", "comet", "rocket", "starship", "spacex", "nasa", "isro", "jwst",
+        "light-year", "opposition", "constellation", "black hole", "astrophysics", "cosmos"
+      ],
+      "negative_clues": [
+        "horoscope", "zodiac", "tarot", "natal chart", "ascendant", "rising sign",
+        "kundli", "astrology", "astrologer", "retrograde love"
+      ]
+    },
+    {
+      "id": 2,
+      "slug": "astrology_zodiac",
+      "anchor_tokens": "astrology zodiac horoscope tarot natal birth chart",
+      "positive_clues": [
+        "astrology", "astrologer", "horoscope", "zodiac", "tarot", "natal chart",
+        "birth chart", "kundli", "rashi", "nakshatra", "aries", "taurus", "gemini",
+        "cancer sign", "leo sign", "virgo", "libra", "scorpio", "sagittarius",
+        "capricorn", "aquarius", "pisces", "rising sign", "moon sign", "sun sign",
+        "mercury retrograde", "planetary transit", "palm reading", "numerology",
+        "manifestation crystal"
+      ],
+      "negative_clues": ["telescope", "redshift", "exoplanet", "jwst", "astrophysics"]
+    },
+    {
+      "id": 3,
+      "slug": "software_coding",
+      "anchor_tokens": "software programming coding compiler kernel systems dev",
+      "positive_clues": [
+        "programming", "coding", "python", "c++", "rust", "javascript", "typescript",
+        "java", "git", "github", "compiler", "segfault", "kernel", "linux", "docker",
+        "sqlite", "redis", "api", "frontend", "backend", "css", "tailwind", "html",
+        "regex", "algorithm", "debugging", "commit", "repo"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 4,
+      "slug": "ai_ml_data",
+      "anchor_tokens": "artificial intelligence machine learning neural llm inference",
+      "positive_clues": [
+        "ai", "llm", "neural network", "transformer", "embedding", "tokenizer",
+        "fine-tune", "distillation", "rag", "agent", "inference", "quantization",
+        "int8", "pytorch", "numpy", "dataset", "benchmark", "openai", "claude",
+        "gemini", "groq", "qwen", "llama", "diffusion", "yolo", "ocr"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 5,
+      "slug": "hardware_electronics",
+      "anchor_tokens": "hardware electronics pcb microcontroller embedded silicon",
+      "positive_clues": [
+        "esp32", "arduino", "microcontroller", "pcb", "circuit", "battery",
+        "lead-acid", "lipo", "voltage", "current", "coil", "inductor", "capacitor",
+        "resistor", "transistor", "mosfet", "soldering", "sensor", "raspberry pi",
+        "arm", "cortex", "silicon", "ram", "emmc", "wifi", "uart", "i2c", "spi"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 6,
+      "slug": "physics_math_science",
+      "anchor_tokens": "physics mathematics science quantum theorem chemistry biology",
+      "positive_clues": [
+        "physics", "quantum", "relativity", "thermodynamics", "optics", "wave",
+        "photon", "electron", "nucleus", "calculus", "algebra", "matrix", "cholesky",
+        "bayesian", "probability", "theorem", "proof", "chemistry", "molecule",
+        "reaction", "biology", "genetics", "evolution", "newton", "principia", "tesla"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 7,
+      "slug": "textiles_fashion_apparel",
+      "anchor_tokens": "textiles fabric apparel clothing weave garment fashion",
+      "positive_clues": [
+        "textile", "fabric", "cotton", "silk", "wool", "linen", "polyester", "denim",
+        "weave", "handloom", "loom", "yarn", "thread", "stitch", "tailoring",
+        "garment", "apparel", "clothing", "clothes", "shirt", "kurta", "saree",
+        "dress", "hoodie", "sneaker", "fashion", "outfit", "dye", "embroidery",
+        "pattern making"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 8,
+      "slug": "business_finance_startups",
+      "anchor_tokens": "business finance startup founder revenue market saas",
+      "positive_clues": [
+        "startup", "founder", "saas", "revenue", "profit", "margin", "investor",
+        "vc", "funding", "equity", "stock", "market", "inflation", "crypto",
+        "bitcoin", "economy", "banking", "pricing", "marketing", "sales", "customer",
+        "enterprise", "launch", "bootstrap"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 9,
+      "slug": "news_politics_world",
+      "anchor_tokens": "news politics world government policy law election",
+      "positive_clues": [
+        "breaking", "election", "government", "parliament", "senate", "supreme court",
+        "policy", "law", "treaty", "diplomacy", "president", "minister", "war",
+        "protest", "economy report", "regulation", "tax", "immigration",
+        "geopolitical", "dispatch"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 10,
+      "slug": "food_cooking",
+      "anchor_tokens": "food cooking recipe kitchen culinary flavor dish",
+      "positive_clues": [
+        "recipe", "cooking", "baking", "kitchen", "spice", "masala", "curry",
+        "pasta", "bread", "coffee", "tea", "restaurant", "street food", "dessert",
+        "chocolate", "biryani", "grill", "ferment", "ingredient", "flavor"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 11,
+      "slug": "sports_fitness",
+      "anchor_tokens": "sports fitness athletics training match workout",
+      "positive_clues": [
+        "football", "soccer", "cricket", "ipl", "tennis", "basketball", "nba",
+        "f1", "formula 1", "goal", "wicket", "tournament", "championship", "match",
+        "athlete", "workout", "gym", "running", "marathon", "protein",
+        "hypertrophy", "cardio"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 12,
+      "slug": "entertainment_movies_memes",
+      "anchor_tokens": "entertainment movies cinema music memes comedy show",
+      "positive_clues": [
+        "movie", "film", "cinema", "series", "sitcom", "episode", "actor",
+        "director", "nolan", "oscar", "trailer", "soundtrack", "song", "music",
+        "album", "meme", "comedy", "joke", "funny", "spoiler", "anime", "manga",
+        "tv show"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 13,
+      "slug": "gaming",
+      "anchor_tokens": "gaming video games esports multiplayer strategy",
+      "positive_clues": [
+        "game", "gaming", "steam", "pc gaming", "ps5", "xbox", "rocket league",
+        "minecraft", "fc mobile", "board game", "monopoly", "chess", "esports",
+        "fps", "rpg", "speedrun", "mod", "shader", "patch notes", "multiplayer"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 14,
+      "slug": "art_design_photo",
+      "anchor_tokens": "art design typography branding photography architecture",
+      "positive_clues": [
+        "design", "ui", "ux", "typography", "font", "logo", "branding",
+        "minimalism", "illustration", "painting", "sketch", "sculpture",
+        "photography", "camera", "lens", "aperture", "lighting", "color palette",
+        "poster", "architecture", "blender", "3d render"
+      ],
+      "negative_clues": []
+    },
+    {
+      "id": 15,
+      "slug": "lifestyle_education_travel",
+      "anchor_tokens": "lifestyle education study travel books productivity",
+      "positive_clues": [
+        "study", "exam", "isc", "sat", "college", "university", "admissions",
+        "phd", "book", "reading", "novel", "sci-fi", "travel", "trip", "mountain",
+        "darjeeling", "hotel", "flight", "habit", "productivity", "focus", "detox",
+        "diary", "pet", "turtle", "gardening", "relationship"
+      ],
+      "negative_clues": []
+    }
+  ]
+}

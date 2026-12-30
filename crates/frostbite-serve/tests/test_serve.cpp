@@ -460,6 +460,120 @@ static void test_seen_post_rotation() {
     assert(j3.obj_val.at("items").arr_val[0].obj_val.at("id").str_val == top1_call1);
 }
 
+static std::string test_tmp_dir() {
+    const char* td = std::getenv("TMPDIR");
+    return (td && td[0]) ? std::string(td) : "/tmp";
+}
+
+static void test_topic_anchor_fusion() {
+    std::string dbp = test_tmp_dir() + "/finalho_cpp_topic_test.db";
+    ::unlink(dbp.c_str());
+    std::string err, pid;
+    FrostbiteEngine eng(dbp);
+    JsonValue up;
+    assert(JsonParser::parse("{\"post_id\":\"tp-1\",\"author_id\":\"auth-1\",\"text\":\"Lock-free ring buffer in C++17\",\"media_url\":\"https://ex.com/a.jpg\",\"created_ts_ms\":1700000001000}", up, err));
+    assert(eng.upsert_item(up, pid, err));
+    ItemRecord before;
+    assert(eng.get_active()->index->find_by_post_id("tp-1", before));
+    Vec64i8 raw_vec = before.vec;
+
+    JsonValue tu;
+    assert(JsonParser::parse("{\"post_id\":\"tp-1\",\"topic_bucket\":3,\"subtopic_slug\":\"software_coding\",\"canonical_tags\":\"cpp,systems\",\"topic_conf\":0.92,\"topic_source\":\"lexicon\",\"anchor_text\":\"__topic_bucket_software_coding__ software programming coding\"}", tu, err));
+    for (int i = 0; i < 5; ++i) assert(eng.update_item_topic(tu, err));
+
+    ItemRecord after;
+    assert(eng.get_active()->index->find_by_post_id("tp-1", after));
+    assert(after.cluster_id == 3);
+    assert(after.text_sha256 == before.text_sha256);
+    assert(after.simhash64_val == before.simhash64_val);
+    assert(after.created_ts_ms == 1700000001000LL);
+
+    // Non-clobbering upsert with empty media_url/text must preserve metadata & base_vec
+    JsonValue up2;
+    assert(JsonParser::parse("{\"post_id\":\"tp-1\",\"author_id\":\"auth-1\",\"text\":\"\"}", up2, err));
+    assert(eng.upsert_item(up2, pid, err));
+    ItemRecord after2;
+    assert(eng.get_active()->index->find_by_post_id("tp-1", after2));
+    assert(after2.cluster_id == 3);
+    assert(after2.text_sha256 == before.text_sha256);
+    assert(std::memcmp(after2.vec.data, after.vec.data, 64) == 0);
+    assert(std::memcmp(raw_vec.data, after.vec.data, 64) != 0);
+    ::unlink(dbp.c_str());
+}
+
+static void test_astronomy_vs_astrology_sep() {
+    FrostbiteEngine eng;
+    std::string err, pid;
+    const std::string shared_ambig = "Mercury alignment tonight across the eastern horizon";
+    Vec64i8 raw = frost_text_b0_embed(shared_ambig);
+    int32_t raw_dot = dot_i8(raw, raw);
+
+    JsonValue j1, j2, t1, t2;
+    assert(JsonParser::parse("{\"post_id\":\"as-1\",\"author_id\":\"a1\",\"text\":\"" + shared_ambig + "\"}", j1, err));
+    assert(JsonParser::parse("{\"post_id\":\"as-2\",\"author_id\":\"a2\",\"text\":\"" + shared_ambig + "\"}", j2, err));
+    assert(eng.upsert_item(j1, pid, err));
+    assert(eng.upsert_item(j2, pid, err));
+    assert(JsonParser::parse("{\"post_id\":\"as-1\",\"topic_bucket\":1,\"subtopic_slug\":\"astronomy_space\",\"anchor_text\":\"__topic_bucket_astronomy_space__ telescope astrophysics galaxy\"}", t1, err));
+    assert(JsonParser::parse("{\"post_id\":\"as-2\",\"topic_bucket\":2,\"subtopic_slug\":\"astrology_zodiac\",\"anchor_text\":\"__topic_bucket_astrology_zodiac__ horoscope zodiac tarot\"}", t2, err));
+    assert(eng.update_item_topic(t1, err));
+    assert(eng.update_item_topic(t2, err));
+
+    ItemRecord r1, r2;
+    assert(eng.get_active()->index->find_by_post_id("as-1", r1));
+    assert(eng.get_active()->index->find_by_post_id("as-2", r2));
+    assert(r1.cluster_id == 1 && r2.cluster_id == 2);
+    assert(dot_i8(r1.vec, r2.vec) < raw_dot);
+}
+
+static void test_seen_cache_persistence() {
+    std::string dbp = test_tmp_dir() + "/finalho_seen_persist.db";
+    ::unlink(dbp.c_str());
+    std::string top1_id;
+    std::string hints = "[";
+    for (int i = 0; i < 25; ++i) {
+        if (i > 0) hints += ",";
+        hints += "\"p-" + std::to_string(i) + "\"";
+    }
+    hints += "]";
+    {
+        FrostbiteEngine eng(dbp);
+        seed_items(eng, 30);
+        JsonValue req;
+        std::string err;
+        assert(JsonParser::parse("{\"request_id\":\"sp1\",\"user_id\":\"persist_u1\",\"limit\":30,\"candidate_hint_ids\":" + hints + "}", req, err));
+        int st = 0;
+        std::string resp = eng.rank_json(req, st);
+        assert(st == 200);
+        JsonValue j;
+        assert(JsonParser::parse(resp, j, err));
+        top1_id = j.obj_val.at("items").arr_val[0].obj_val.at("id").str_val;
+        eng.flush_now();
+    }
+    {
+        FrostbiteEngine eng2(dbp);
+        JsonValue req;
+        std::string err;
+        assert(JsonParser::parse("{\"request_id\":\"sp2\",\"user_id\":\"persist_u1\",\"limit\":30,\"candidate_hint_ids\":" + hints + "}", req, err));
+        int st = 0;
+        std::string resp = eng2.rank_json(req, st);
+        assert(st == 200);
+        JsonValue j;
+        assert(JsonParser::parse(resp, j, err));
+        const auto& items = j.obj_val.at("items").arr_val;
+        assert(items[0].obj_val.at("id").str_val != top1_id);
+        bool demoted = false;
+        for (const auto& it : items) {
+            if (it.obj_val.at("id").str_val == top1_id) {
+                assert(it.obj_val.at("reason_code").str_val == "seen_demoted");
+                demoted = true;
+                break;
+            }
+        }
+        assert(demoted);
+    }
+    ::unlink(dbp.c_str());
+}
+
 int main(int argc, char** argv) {
     std::string filter;
     for (int i = 1; i < argc; ++i) {
@@ -486,6 +600,9 @@ int main(int argc, char** argv) {
         {"load_10k_p99", test_load_10k_p99},
         {"qr_embed_retrieve_pdpp", test_qr_embed_retrieve_pdpp},
         {"seen_post_rotation", test_seen_post_rotation},
+        {"topic_anchor_fusion", test_topic_anchor_fusion},
+        {"astronomy_vs_astrology_sep", test_astronomy_vs_astrology_sep},
+        {"seen_cache_persistence", test_seen_cache_persistence},
     };
     int ran = 0;
     for (const auto& c : cases) {

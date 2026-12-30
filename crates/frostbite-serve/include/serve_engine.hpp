@@ -127,6 +127,10 @@ public:
                 for (const auto& urow : db_.load_users_memory()) {
                     user_mem_.restore_user(urow);
                 }
+                int64_t min_seen_ts = realtime_now_ms() - PerUserSeenCache::kSeenWindowMs;
+                for (const auto& srow : db_.load_recent_seen_posts(min_seen_ts)) {
+                    seen_cache_.restore_seen(srow.user_id, srow.post_id, srow.seen_ts_ms);
+                }
             }
             flusher_running_.store(true);
             flusher_thread_ = std::thread([this]() { flusher_loop(); });
@@ -195,11 +199,35 @@ public:
         return upsert_single_item(body, post_id_out, err);
     }
 
+    static int64_t realtime_now_ms() {
+        struct timespec ts{};
+        ::clock_gettime(CLOCK_REALTIME, &ts);
+        return static_cast<int64_t>(ts.tv_sec) * 1000LL + static_cast<int64_t>(ts.tv_nsec) / 1000000LL;
+    }
+
+    static std::string truncate_utf8(const std::string& s, size_t max_bytes) {
+        if (s.size() <= max_bytes) return s;
+        size_t len = max_bytes;
+        while (len > 0 && (static_cast<unsigned char>(s[len]) & 0xC0) == 0x80) --len;
+        return s.substr(0, len);
+    }
+
+    static Vec64i8 fuse_topic_vec(const Vec64i8& base_vec, const std::string& anchor_text) {
+        if (anchor_text.empty()) return base_vec;
+        Vec64i8 anchor = frost_text_b0_embed(anchor_text);
+        float blended[kEmbedDim]{};
+        for (int i = 0; i < kEmbedDim; ++i) {
+            blended[i] = 0.78f * (static_cast<float>(base_vec.data[i]) / 127.0f) +
+                         0.22f * (static_cast<float>(anchor.data[i]) / 127.0f);
+        }
+        return quantize_unit_f32_to_i8(blended);
+    }
+
     bool upsert_single_item(const JsonValue& body, std::string& post_id_out, std::string& err) {
         if (!body.is_obj()) { err = "body must be object"; return false; }
         std::string post_id = body.get_str("post_id");
         std::string author_id = body.get_str("author_id", "anon");
-        std::string text = body.get_str("text");
+        std::string text = truncate_utf8(body.get_str("raw_text", body.get_str("text")), 2048);
         if (post_id.empty()) { err = "missing post_id"; return false; }
         if (!is_valid_utf8(post_id) || !is_valid_utf8(author_id) || !is_valid_utf8(text)) {
             err = "invalid UTF-8";
@@ -212,16 +240,34 @@ public:
             return false;
         }
 
+        auto pair = get_active();
+        SqliteWalStore::ExistingItemMeta prev;
+        if (db_enabled_) prev = db_.get_item_meta(post_id);
+
+        std::string eff_raw_text = !text.empty() ? text : prev.raw_text;
+        std::string media_url = body.get_str("media_url");
+        if (media_url.empty() && prev.exists) media_url = prev.media_url;
+        std::string media_type = body.get_str("media_type");
+        if (media_type.empty() && prev.exists) media_type = prev.media_type;
+
+        bool has_cluster_in = (body.obj_val.find("cluster_id") != body.obj_val.end());
+        uint32_t eff_cluster = has_cluster_in ? static_cast<uint32_t>(body.get_i64("cluster_id", 0))
+                                              : (prev.exists ? prev.cluster_id : 0U);
+        bool has_created_in = (body.obj_val.find("created_ts_ms") != body.obj_val.end());
+        int64_t eff_created = has_created_in ? body.get_i64("created_ts_ms", realtime_now_ms())
+                                             : (prev.exists && prev.created_ts_ms > 0 ? prev.created_ts_ms : realtime_now_ms());
+
         ItemRecord rec;
         rec.post_id = post_id;
         rec.author_id = author_id;
-        rec.cluster_id = static_cast<uint32_t>(body.get_i64("cluster_id", 0));
-        rec.created_ts_ms = body.get_i64("created_ts_ms", monotonic_now_ms());
+        rec.cluster_id = eff_cluster;
+        rec.created_ts_ms = eff_created;
         rec.bridge_score = static_cast<float>(std::max(0.0, std::min(1.0, bridge)));
         rec.rage_penalty = static_cast<float>(std::max(0.0, rage));
-        rec.text_sha256 = sha256_hex(text);
-        rec.simhash64_val = simhash64(text);
+        rec.text_sha256 = !eff_raw_text.empty() ? sha256_hex(eff_raw_text) : (prev.exists ? prev.text_sha256 : sha256_hex(""));
+        rec.simhash64_val = !eff_raw_text.empty() ? simhash64(eff_raw_text) : (prev.exists ? prev.simhash64_val : simhash64(""));
 
+        Vec64i8 base_vec{};
         auto vec_it = body.obj_val.find("vec");
         if (vec_it != body.obj_val.end() && vec_it->second.is_arr() && vec_it->second.arr_val.size() == kEmbedDim) {
             float tmp[kEmbedDim]{};
@@ -230,35 +276,112 @@ public:
                 if (!std::isfinite(v)) { err = "NaN/Inf in vec"; return false; }
                 tmp[i] = static_cast<float>(v);
             }
-            rec.vec = quantize_unit_f32_to_i8(tmp);
+            base_vec = quantize_unit_f32_to_i8(tmp);
+        } else if (!eff_raw_text.empty()) {
+            base_vec = frost_text_b0_embed(eff_raw_text);
+        } else if (prev.exists && prev.has_base_vec) {
+            std::memcpy(base_vec.data, prev.base_vec, 64);
         } else {
-            rec.vec = frost_text_b0_embed(text);
-            auto vvit = body.obj_val.find("vision_vec");
-            if (vvit != body.obj_val.end() && vvit->second.is_arr() && vvit->second.arr_val.size() == kEmbedDim) {
-                float blended[kEmbedDim]{};
-                float wt = text.empty() ? 0.0f : 0.65f;
-                float wv = text.empty() ? 1.0f : 0.35f;
-                for (size_t i = 0; i < kEmbedDim; ++i) {
-                    double vv = vvit->second.arr_val[i].num_val;
-                    if (!std::isfinite(vv)) { err = "NaN/Inf in vision_vec"; return false; }
-                    blended[i] = wt * (static_cast<float>(rec.vec.data[i]) / 127.0f) + wv * static_cast<float>(vv);
-                }
-                rec.vec = quantize_unit_f32_to_i8(blended);
-            }
+            base_vec = frost_text_b0_embed(eff_raw_text);
         }
-        std::string media_url = body.get_str("media_url");
-        std::string media_type = body.get_str("media_type");
 
-        auto pair = get_active();
+        rec.vec = base_vec;
+        auto vvit = body.obj_val.find("vision_vec");
+        if (vvit != body.obj_val.end() && vvit->second.is_arr() && vvit->second.arr_val.size() == kEmbedDim) {
+            float blended[kEmbedDim]{};
+            float wt = eff_raw_text.empty() ? 0.0f : 0.65f;
+            float wv = eff_raw_text.empty() ? 1.0f : 0.35f;
+            for (size_t i = 0; i < kEmbedDim; ++i) {
+                double vv = vvit->second.arr_val[i].num_val;
+                if (!std::isfinite(vv)) { err = "NaN/Inf in vision_vec"; return false; }
+                blended[i] = wt * (static_cast<float>(base_vec.data[i]) / 127.0f) + wv * static_cast<float>(vv);
+            }
+            base_vec = quantize_unit_f32_to_i8(blended);
+            rec.vec = base_vec;
+        }
+
+        int topic_bucket = prev.exists ? prev.topic_bucket : -1;
+        std::string subtopic_slug = prev.exists ? prev.subtopic_slug : "";
+        std::string canonical_tags = prev.exists ? prev.canonical_tags : "";
+        double topic_conf = prev.exists ? prev.topic_conf : 0.0;
+        std::string topic_source = prev.exists ? prev.topic_source : "";
+        int64_t topic_ts_ms = prev.exists ? prev.topic_ts_ms : 0;
+        int topic_vec_fused = prev.exists ? prev.topic_vec_fused : 0;
+        if (topic_bucket >= 0 && topic_bucket <= 15) {
+            rec.cluster_id = static_cast<uint32_t>(topic_bucket);
+            if (prev.exists && text.empty() && prev.topic_vec_fused == 1 && prev.has_vec) {
+                std::memcpy(rec.vec.data, prev.vec, 64);
+            } else {
+                std::string anchor = "__topic_bucket_" + subtopic_slug + "__ " + subtopic_slug + " " + canonical_tags;
+                rec.vec = fuse_topic_vec(base_vec, anchor);
+            }
+            topic_vec_fused = 1;
+        }
+
         if (db_enabled_) {
             db_.upsert_item_row(
                 rec.post_id, rec.author_id, rec.cluster_id, rec.simhash64_val,
-                pair->bundle->space_version_id, rec.vec.data, rec.created_ts_ms,
-                rec.bridge_score, rec.rage_penalty, rec.text_sha256, media_url, media_type);
+                pair->bundle->space_version_id, rec.vec.data, base_vec.data, rec.created_ts_ms,
+                rec.bridge_score, rec.rage_penalty, rec.text_sha256, eff_raw_text, media_url, media_type,
+                topic_bucket, subtopic_slug, canonical_tags, topic_conf, topic_source, topic_ts_ms, topic_vec_fused);
         }
         pair->index->upsert_item(std::move(rec));
         cache_.invalidate_all();
         post_id_out = post_id;
+        return true;
+    }
+
+    bool update_item_topic(const JsonValue& body, std::string& err) {
+        if (!body.is_obj()) { err = "body must be object"; return false; }
+        std::string post_id = body.get_str("post_id");
+        int topic_bucket = static_cast<int>(body.get_i64("topic_bucket", -1));
+        if (post_id.empty()) { err = "missing post_id"; return false; }
+        if (topic_bucket < 0 || topic_bucket > 15) { err = "topic_bucket must be 0..15"; return false; }
+        std::string subtopic_slug = body.get_str("subtopic_slug");
+        std::string canonical_tags = body.get_str("canonical_tags");
+        double topic_conf = std::max(0.0, std::min(1.0, body.get_f64("topic_conf", 0.5)));
+        std::string topic_source = body.get_str("topic_source", "lexicon");
+        std::string anchor_text = body.get_str("anchor_text");
+        if (!is_valid_utf8(post_id) || !is_valid_utf8(subtopic_slug) || !is_valid_utf8(canonical_tags) || !is_valid_utf8(anchor_text)) {
+            err = "invalid UTF-8";
+            return false;
+        }
+        auto pair = get_active();
+        ItemRecord rec;
+        if (!pair->index->find_by_post_id(post_id, rec)) {
+            err = "post_id not found";
+            return false;
+        }
+        Vec64i8 base_vec = rec.vec;
+        if (db_enabled_) {
+            auto meta = db_.get_item_meta(post_id);
+            if (meta.exists && meta.has_base_vec) {
+                std::memcpy(base_vec.data, meta.base_vec, 64);
+            }
+        }
+        std::string eff_anchor = !anchor_text.empty() ? anchor_text : ("__topic_bucket_" + subtopic_slug + "__ " + subtopic_slug + " " + canonical_tags);
+        Vec64i8 fused = fuse_topic_vec(base_vec, eff_anchor);
+        rec.cluster_id = static_cast<uint32_t>(topic_bucket);
+        rec.vec = fused;
+
+        double rage_hint = body.get_f64("rage_hint", -1.0);
+        if (std::isfinite(rage_hint) && rage_hint > 0.0) {
+            float capped = static_cast<float>(std::min(0.4, rage_hint));
+            if (capped > rec.rage_penalty) rec.rage_penalty = capped;
+        }
+        double bridge_hint = body.get_f64("bridge_hint", -1.0);
+        if (std::isfinite(bridge_hint) && bridge_hint >= 0.0 && bridge_hint <= 1.0) {
+            rec.bridge_score = static_cast<float>(0.5 * rec.bridge_score + 0.5 * bridge_hint);
+        }
+
+        int64_t now_ts = realtime_now_ms();
+        if (db_enabled_) {
+            db_.update_item_topic_row(
+                post_id, topic_bucket, subtopic_slug, canonical_tags,
+                topic_conf, topic_source, now_ts, fused.data, rec.rage_penalty, rec.bridge_score);
+        }
+        pair->index->upsert_item(std::move(rec));
+        cache_.invalidate_all();
         return true;
     }
 
@@ -489,6 +612,8 @@ public:
            << "\"sqlite_wal_integrity\":" << json_escape(sqlite_wal_integrity_) << ","
            << "\"active_items\":" << pair->index->active_count() << ","
            << "\"active_post_count\":" << pair->index->active_count() << ","
+           << "\"classified_items\":" << (db_enabled_ ? db_.count_classified_items() : 0) << ","
+           << "\"seen_cache_users\":" << seen_cache_.user_count() << ","
            << "\"ef_search\":" << pair->index->ef_search() << ","
            << "\"groq_media_status\":\"local_only\","
            << "\"vision_router_state\":\"GROQ_ACTIVE_COLLECTING\","
@@ -528,6 +653,13 @@ public:
                 uds_last_error_ = err;
             }
         }
+        auto seen_rows = seen_cache_.take_dirty_rows();
+        if (!seen_rows.empty()) {
+            int64_t min_keep = realtime_now_ms() - PerUserSeenCache::kSeenWindowMs;
+            if (!db_.flush_seen_posts(seen_rows, min_keep, err)) {
+                uds_last_error_ = err;
+            }
+        }
     }
 
 private:
@@ -556,6 +688,43 @@ private:
             return out;
         }
 
+        size_t user_count() const {
+            std::lock_guard<std::mutex> lk(mu_);
+            return users_.size();
+        }
+
+        void restore_seen(const std::string& user_id, const std::string& post_id, int64_t seen_ts_ms) {
+            if (user_id.empty() || post_id.empty()) return;
+            std::lock_guard<std::mutex> lk(mu_);
+            auto& entry = users_[user_id];
+            if (!entry.lru_it_valid) {
+                lru_.push_front(user_id);
+                entry.lru_it = lru_.begin();
+                entry.lru_it_valid = true;
+            }
+            if (entry.ts_by_post.find(post_id) == entry.ts_by_post.end()) {
+                entry.order.push_back(post_id);
+            }
+            entry.ts_by_post[post_id] = seen_ts_ms;
+            while (entry.ts_by_post.size() > kMaxPerUser && !entry.order.empty()) {
+                std::string old_pid = std::move(entry.order.front());
+                entry.order.pop_front();
+                entry.ts_by_post.erase(old_pid);
+            }
+            while (users_.size() > kMaxUsers && !lru_.empty()) {
+                std::string evict_uid = std::move(lru_.back());
+                lru_.pop_back();
+                users_.erase(evict_uid);
+            }
+        }
+
+        std::vector<SqliteWalStore::SeenPostRow> take_dirty_rows() {
+            std::lock_guard<std::mutex> lk(mu_);
+            std::vector<SqliteWalStore::SeenPostRow> out;
+            out.swap(dirty_);
+            return out;
+        }
+
         void record_seen(const std::string& user_id, const std::vector<RankedSlot>& slots, int64_t now_ms) {
             if (user_id.empty() || slots.empty()) return;
             std::lock_guard<std::mutex> lk(mu_);
@@ -575,6 +744,7 @@ private:
                     entry.order.push_back(pid);
                 }
                 entry.ts_by_post[pid] = now_ms;
+                dirty_.push_back(SqliteWalStore::SeenPostRow{user_id, pid, now_ms});
             }
             while (entry.ts_by_post.size() > kMaxPerUser && !entry.order.empty()) {
                 std::string old_pid = std::move(entry.order.front());
@@ -595,9 +765,10 @@ private:
             std::list<std::string>::iterator lru_it;
             bool lru_it_valid = false;
         };
-        std::mutex mu_;
+        mutable std::mutex mu_;
         std::list<std::string> lru_;
         std::unordered_map<std::string, UserEntry> users_;
+        std::vector<SqliteWalStore::SeenPostRow> dirty_;
     };
 
     PaginationSnapshotLRU snapshots_;
@@ -735,7 +906,7 @@ private:
         };
         std::vector<ScoredCand> scored;
         scored.reserve(pool.size());
-        auto recent_seen = seen_cache_.get_recent_seen(user_id, now_ms);
+        auto recent_seen = seen_cache_.get_recent_seen(user_id, realtime_now_ms());
         bool use_mlp = pair->bundle->has_frost_rank_mlp;
         for (const auto& item : pool) {
             double age_hr = std::max(0.0, static_cast<double>(now_ms - item.created_ts_ms) / 3600000.0);
@@ -768,9 +939,10 @@ private:
                         : (0.45 * sim + 0.25 * recency + 0.20 * item.bridge_score + 0.10 - item.rage_penalty - sat_pen);
             }
             bool is_seen_demoted = false;
+            int64_t rt_now_ms = realtime_now_ms();
             auto seen_it = recent_seen.find(item.post_id);
             if (seen_it != recent_seen.end()) {
-                double age_seen_hr = std::max(0.0, static_cast<double>(now_ms - seen_it->second) / 3600000.0);
+                double age_seen_hr = std::max(0.0, static_cast<double>(rt_now_ms - seen_it->second) / 3600000.0);
                 double seen_pen = 1.65 * std::exp(-age_seen_hr / 3.0);
                 s -= seen_pen;
                 is_seen_demoted = true;
@@ -878,7 +1050,7 @@ private:
             const char* reason = is_dup ? "simhash_dedup_demoted" : (cp->seen_demoted ? "seen_demoted" : "author_cap_backfill");
             result.slots.push_back(RankedSlot{cp->item.post_id, cp->item.author_id, cp->item.cluster_id, demoted_score, stype, prop, reason});
         }
-        seen_cache_.record_seen(user_id, result.slots, now_ms);
+        seen_cache_.record_seen(user_id, result.slots, realtime_now_ms());
         return result;
     }
 

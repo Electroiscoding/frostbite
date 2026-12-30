@@ -98,6 +98,10 @@ run_c2 python3 -m frostbite_train.vision_autonomy_tick \
   --db "$STATE_DB" --bundle-dir "$FB_HOME/data/bundles" \
   --max-ram-mb 512 --max-soc-c "$MAX_SOC_C" --threads 4 >> "$LOG_FILE" 2>&1
 
+TOPIC_OUT=$(run_c2 python3 -m frostbite_train.topic_autonomy_tick \
+  --db "$STATE_DB" --model-dir "$FB_HOME/models" 2>&1 || true)
+log "$TOPIC_OUT"
+
 run_c2 python3 -m frostbite_train.promote_bundle \
   --bundle-dir "$FB_HOME/data/bundles" --uds "$UDS_SOCK" \
   --parity-tol 0.001 --max-bundle-mb 5.0 --max-p99-ms 35.0 --min-ess-ratio 0.35 >> "$LOG_FILE" 2>&1
@@ -111,6 +115,6 @@ if echo "$PIPE_OUT" | grep -q "TRAINED"; then
   NEW_SHA=$(echo "$PIPE_OUT" | sed -n 's/.*sha256=\([0-9a-f]*\).*/\1/p')
   [ -n "$NEW_SHA" ] && BUNDLE_SHA12="$NEW_SHA"
 fi
-record_ledger "$FINAL_STATUS" "chosen_quiet_hour=${CHOSEN_QUIET_HOUR:-3} $PIPE_OUT"
+record_ledger "$FINAL_STATUS" "chosen_quiet_hour=${CHOSEN_QUIET_HOUR:-3} $PIPE_OUT $TOPIC_OUT"
 date +%s > "$LAST_RUN_FILE"
 log "OK: nightly completed status=$FINAL_STATUS (Mem=${MEM_MB}MB Disk=${DISK_MB}MB CPU=${CPU_KHZ}kHz)"
