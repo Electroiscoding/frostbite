@@ -111,6 +111,6 @@ if echo "$PIPE_OUT" | grep -q "TRAINED"; then
   NEW_SHA=$(echo "$PIPE_OUT" | sed -n 's/.*sha256=\([0-9a-f]*\).*/\1/p')
   [ -n "$NEW_SHA" ] && BUNDLE_SHA12="$NEW_SHA"
 fi
-record_ledger "$FINAL_STATUS" "$PIPE_OUT"
+record_ledger "$FINAL_STATUS" "chosen_quiet_hour=${CHOSEN_QUIET_HOUR:-3} $PIPE_OUT"
 date +%s > "$LAST_RUN_FILE"
 log "OK: nightly completed status=$FINAL_STATUS (Mem=${MEM_MB}MB Disk=${DISK_MB}MB CPU=${CPU_KHZ}kHz)"

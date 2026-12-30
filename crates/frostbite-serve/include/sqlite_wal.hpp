@@ -60,8 +60,13 @@ public:
             "post_id TEXT PRIMARY KEY, author_id TEXT NOT NULL, cluster_id INTEGER DEFAULT 0,"
             "simhash64 INTEGER DEFAULT 0, space_version_id INTEGER NOT NULL DEFAULT 1,"
             "vec_int8 BLOB, created_ts INTEGER NOT NULL, bridge_score REAL DEFAULT 0.5,"
-            "rage_penalty REAL DEFAULT 0.0, text_sha256 TEXT DEFAULT '');";
-        return exec_unlocked(schema, err);
+            "rage_penalty REAL DEFAULT 0.0, text_sha256 TEXT DEFAULT '',"
+            "media_url TEXT DEFAULT '', media_type TEXT DEFAULT '');";
+        if (!exec_unlocked(schema, err)) return false;
+        std::string ig;
+        exec_unlocked("ALTER TABLE items ADD COLUMN media_url TEXT DEFAULT '';", ig);
+        exec_unlocked("ALTER TABLE items ADD COLUMN media_type TEXT DEFAULT '';", ig);
+        return true;
     }
 
     void close() {
@@ -137,14 +142,16 @@ public:
         int64_t created_ts_ms,
         float bridge_score,
         float rage_penalty,
-        const std::string& text_sha256) {
+        const std::string& text_sha256,
+        const std::string& media_url = "",
+        const std::string& media_type = "") {
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_) return true;
         sqlite3_stmt* stmt = nullptr;
         const char* sql =
             "INSERT OR REPLACE INTO items "
-            "(post_id, author_id, cluster_id, simhash64, space_version_id, vec_int8, created_ts, bridge_score, rage_penalty, text_sha256) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?);";
+            "(post_id, author_id, cluster_id, simhash64, space_version_id, vec_int8, created_ts, bridge_score, rage_penalty, text_sha256, media_url, media_type) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?);";
         if (fn_prepare_v2_(db_, sql, -1, &stmt, nullptr) != 0) return false;
         fn_bind_text_(stmt, 1, post_id.c_str(), static_cast<int>(post_id.size()), reinterpret_cast<void*>(-1));
         fn_bind_text_(stmt, 2, author_id.c_str(), static_cast<int>(author_id.size()), reinterpret_cast<void*>(-1));
@@ -156,6 +163,8 @@ public:
         fn_bind_double_(stmt, 8, bridge_score);
         fn_bind_double_(stmt, 9, rage_penalty);
         fn_bind_text_(stmt, 10, text_sha256.c_str(), static_cast<int>(text_sha256.size()), reinterpret_cast<void*>(-1));
+        fn_bind_text_(stmt, 11, media_url.c_str(), static_cast<int>(media_url.size()), reinterpret_cast<void*>(-1));
+        fn_bind_text_(stmt, 12, media_type.c_str(), static_cast<int>(media_type.size()), reinterpret_cast<void*>(-1));
         fn_step_(stmt);
         fn_finalize_(stmt);
         return true;

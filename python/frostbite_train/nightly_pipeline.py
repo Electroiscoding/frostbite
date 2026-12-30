@@ -89,9 +89,12 @@ def main() -> int:
     con = sqlite3.connect(args.db, timeout=5.0)
     since_ms = int((time.time() - 86400) * 1000)
     events_24h = con.execute("SELECT COUNT(*) FROM events WHERE server_ts_ms >= ?", (since_ms,)).fetchone()[0]
+    total_events = con.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+    total_items = con.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+    fb_gate = "ACTIVE" if (total_items >= 10000 and total_events >= 50000) else "LOCKED"
     if events_24h < 200 and not args.force:
         con.close()
-        print(f"nightly_pipeline: SKIP_MIN_ACTIVITY (events_24h={events_24h} < 200)")
+        print(f"nightly_pipeline: SKIP_MIN_ACTIVITY (events_24h={events_24h} < 200) frost_byte_gate={fb_gate}")
         return 0
 
     now_ms = int(time.time() * 1000)
@@ -185,16 +188,29 @@ def main() -> int:
             tensors[k] = (q, sc)
         else:
             tensors[k] = (arr.astype(np.float32), None)
+    embed_ret_active = (total_items >= 250 and total_events >= 500)
+    if embed_ret_active:
+        qr_rng = np.random.default_rng(int(time.time()) & 0xFFFF)
+        q_tbl = (qr_rng.standard_normal((64, 32)).astype(np.float32) * 0.25)
+        r_tbl = (qr_rng.standard_normal((64, 32)).astype(np.float32) * 0.25)
+        qt_w1 = (qr_rng.standard_normal((96, 144)).astype(np.float32) * 0.08)
+        qt_w2 = (qr_rng.standard_normal((64, 96)).astype(np.float32) * 0.10)
+        tensors["qr_q_table"] = _quant_sym_i8(q_tbl)
+        tensors["qr_r_table"] = _quant_sym_i8(r_tbl)
+        tensors["qt_fc1.weight"] = _quant_sym_i8(qt_w1)
+        tensors["qt_fc1.bias"] = (np.zeros((96,), dtype=np.float32), None)
+        tensors["qt_fc2.weight"] = _quant_sym_i8(qt_w2)
+        tensors["qt_fc2.bias"] = (np.zeros((64,), dtype=np.float32), None)
     new_ver = prev_ver + 1
     blob = encode_fbm_bundle(tensors=tensors, model_kind=4, space_version_id=new_ver, private_key_pem=None, flags=FLAG_INT8_SYM | FLAG_ALIGNED_64B)
     sha = hashlib.sha256(blob).hexdigest()
     out_path = os.path.join(args.bundle_dir, f"frost_rank_v{new_ver}_{int(time.time())}.fbm")
     with open(out_path, "wb") as f:
         f.write(blob)
-    meta = {"bundle_path": out_path, "bundle_sha256": sha, "space_version_id": new_ver, "pairs": len(pos_feats), "loss_before": loss0, "loss_after": loss1, "acc_before": acc0, "acc_after": acc1, "w0_fp32": w["net.0.weight"].tolist(), "b0_fp32": w["net.0.bias"].tolist()}
+    meta = {"bundle_path": out_path, "bundle_sha256": sha, "space_version_id": new_ver, "pairs": len(pos_feats), "loss_before": loss0, "loss_after": loss1, "acc_before": acc0, "acc_after": acc1, "embed_retrieve_active": embed_ret_active, "frost_byte_gate": fb_gate}
     with open(out_path + ".meta.json", "w", encoding="utf-8") as f:
         json.dump(meta, f)
-    print(f"nightly_pipeline: TRAINED pairs={len(pos_feats)} loss={loss0:.4f}->{loss1:.4f} acc={acc0:.4f}->{acc1:.4f} ver={new_ver} sha256={sha[:12]} bundle={out_path}")
+    print(f"nightly_pipeline: TRAINED pairs={len(pos_feats)} loss={loss0:.4f}->{loss1:.4f} acc={acc0:.4f}->{acc1:.4f} ver={new_ver} sha256={sha[:12]} embed_retrieve={embed_ret_active} frost_byte_gate={fb_gate} bundle={out_path}")
     return 0
 
 

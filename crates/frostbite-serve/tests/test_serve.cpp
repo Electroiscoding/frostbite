@@ -384,6 +384,35 @@ static void test_load_10k_p99() {
     assert(p99 <= 35.0);
 }
 
+static void test_qr_embed_retrieve_pdpp() {
+    ModelBundle b;
+    b.has_frost_embed_qr = true;
+    b.has_frost_retrieve = true;
+    FbmTensor qtbl, rtbl;
+    qtbl.dtype = 1; qtbl.shape = {16, 32}; qtbl.scales.assign(16, 0.01f); qtbl.raw.assign(16 * 32, 50);
+    rtbl.dtype = 1; rtbl.shape = {16, 32}; rtbl.scales.assign(16, 0.01f); rtbl.raw.assign(16 * 32, 40);
+    b.tensors["qr_q_table"] = qtbl;
+    b.tensors["qr_r_table"] = rtbl;
+    float qr64[kEmbedDim]{};
+    assert(b.compose_qr_id_embed("user_qr_test", qr64));
+    float n2 = 0.0f;
+    for (float v : qr64) n2 += v * v;
+    assert(std::abs(n2 - 1.0f) < 1e-3f);
+
+    FbmTensor w1, b1, w2, b2;
+    w1.dtype = 1; w1.shape = {96, 144}; w1.scales.assign(96, 0.01f); w1.raw.assign(96 * 144, 10);
+    b1.dtype = 2; b1.shape = {96}; b1.raw.assign(96 * 4, 0);
+    w2.dtype = 1; w2.shape = {64, 96}; w2.scales.assign(64, 0.01f); w2.raw.assign(64 * 96, 10);
+    b2.dtype = 2; b2.shape = {64}; b2.raw.assign(64 * 4, 0);
+    b.tensors["qt_fc1.weight"] = w1; b.tensors["qt_fc1.bias"] = b1;
+    b.tensors["qt_fc2.weight"] = w2; b.tensors["qt_fc2.bias"] = b2;
+    float xin[144]{};
+    for (int i = 0; i < 64; ++i) xin[i] = qr64[i];
+    Vec64i8 qvec{};
+    assert(b.score_query_tower_int8(xin, qvec));
+    assert(dot_i8(qvec, qvec) > 0);
+}
+
 int main(int argc, char** argv) {
     std::string filter;
     for (int i = 1; i < argc; ++i) {
@@ -408,6 +437,7 @@ int main(int argc, char** argv) {
         {"fuzz_nan", test_fuzz_nan},
         {"satiation_diversity", test_satiation_diversity},
         {"load_10k_p99", test_load_10k_p99},
+        {"qr_embed_retrieve_pdpp", test_qr_embed_retrieve_pdpp},
     };
     int ran = 0;
     for (const auto& c : cases) {

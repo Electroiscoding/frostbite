@@ -231,14 +231,28 @@ public:
             rec.vec = quantize_unit_f32_to_i8(tmp);
         } else {
             rec.vec = frost_text_b0_embed(text);
+            auto vvit = body.obj_val.find("vision_vec");
+            if (vvit != body.obj_val.end() && vvit->second.is_arr() && vvit->second.arr_val.size() == kEmbedDim) {
+                float blended[kEmbedDim]{};
+                float wt = text.empty() ? 0.0f : 0.65f;
+                float wv = text.empty() ? 1.0f : 0.35f;
+                for (size_t i = 0; i < kEmbedDim; ++i) {
+                    double vv = vvit->second.arr_val[i].num_val;
+                    if (!std::isfinite(vv)) { err = "NaN/Inf in vision_vec"; return false; }
+                    blended[i] = wt * (static_cast<float>(rec.vec.data[i]) / 127.0f) + wv * static_cast<float>(vv);
+                }
+                rec.vec = quantize_unit_f32_to_i8(blended);
+            }
         }
+        std::string media_url = body.get_str("media_url");
+        std::string media_type = body.get_str("media_type");
 
         auto pair = get_active();
         if (db_enabled_) {
             db_.upsert_item_row(
                 rec.post_id, rec.author_id, rec.cluster_id, rec.simhash64_val,
                 pair->bundle->space_version_id, rec.vec.data, rec.created_ts_ms,
-                rec.bridge_score, rec.rage_penalty, rec.text_sha256);
+                rec.bridge_score, rec.rage_penalty, rec.text_sha256, media_url, media_type);
         }
         pair->index->upsert_item(std::move(rec));
         cache_.invalidate_all();
@@ -458,6 +472,9 @@ public:
            << "\"space_version_id\":" << pair->bundle->space_version_id << ","
            << "\"bundle_sha256\":" << json_escape(pair->bundle->bundle_sha12) << ","
            << "\"frost_rank_loaded\":" << (pair->bundle->has_frost_rank_mlp ? "true" : "false") << ","
+           << "\"frost_embed_loaded\":" << (pair->bundle->has_frost_embed_qr ? "true" : "false") << ","
+           << "\"frost_retrieve_loaded\":" << (pair->bundle->has_frost_retrieve ? "true" : "false") << ","
+           << "\"fax_pdpp_active\":true,"
            << "\"arch\":" << json_escape(arch) << ","
            << "\"neon_enabled\":" << (FROSTBITE_HAS_NEON ? "true" : "false") << ","
            << "\"serving_cpu_mask\":" << json_escape(cpu_list_str(fast_cpus_)) << ","
@@ -610,6 +627,23 @@ private:
 
         int64_t now_ms = monotonic_now_ms();
         Vec64i8 query = user_mem_.update_and_get_query(user_id, nullptr, 0.0f, now_ms);
+        float qr_u[kEmbedDim]{};
+        bool has_qr_u = pair->bundle->compose_qr_id_embed(user_id, qr_u);
+        if (pair->bundle->has_frost_retrieve && total > 250) {
+            float qt_in[144]{};
+            for (int d = 0; d < kEmbedDim; ++d) {
+                qt_in[d] = static_cast<float>(query.data[d]) / 127.0f;
+                qt_in[64 + d] = has_qr_u ? qr_u[d] : 0.0f;
+            }
+            qt_in[128] = static_cast<float>(std::min<size_t>(total, 10000)) / 10000.0f;
+            pair->bundle->score_query_tower_int8(qt_in, query);
+        } else if (has_qr_u) {
+            float fused[kEmbedDim]{};
+            for (int d = 0; d < kEmbedDim; ++d) {
+                fused[d] = 0.80f * (static_cast<float>(query.data[d]) / 127.0f) + 0.20f * qr_u[d];
+            }
+            query = quantize_unit_f32_to_i8(fused);
+        }
 
         std::vector<ItemRecord> pool;
         if (hint_ids && !hint_ids->empty()) {
@@ -669,6 +703,47 @@ private:
         std::sort(scored.begin(), scored.end(), [](const ScoredCand& a, const ScoredCand& b) {
             return a.score > b.score;
         });
+
+        // Incremental Cholesky Greedy MAP DPP (FaX-pDPP, Chen et al.) over top K <= 120
+        size_t K = std::min<size_t>(scored.size(), 120);
+        if (K >= 2) {
+            size_t M = std::min<size_t>(K, 30);
+            std::vector<double> qual(K), d2(K);
+            std::vector<bool> picked(K, false);
+            for (size_t i = 0; i < K; ++i) {
+                double q = std::exp(std::max(-4.0, std::min(4.0, 0.5 * scored[i].score)));
+                qual[i] = q;
+                d2[i] = q * q;
+            }
+            std::vector<std::vector<double>> C(M, std::vector<double>(K, 0.0));
+            std::vector<ScoredCand> dpp_ordered;
+            dpp_ordered.reserve(scored.size());
+            for (size_t step = 0; step < M; ++step) {
+                size_t best_j = K;
+                double best_d2 = -1.0;
+                for (size_t i = 0; i < K; ++i) {
+                    if (!picked[i] && d2[i] > best_d2) { best_d2 = d2[i]; best_j = i; }
+                }
+                if (best_j == K || best_d2 < 1e-9) break;
+                picked[best_j] = true;
+                dpp_ordered.push_back(scored[best_j]);
+                double norm_d = std::sqrt(best_d2);
+                for (size_t i = 0; i < K; ++i) {
+                    if (picked[i]) continue;
+                    double cos_ij = std::max(0.0, static_cast<double>(dot_i8(scored[best_j].item.vec, scored[i].item.vec)) / (127.0 * 127.0));
+                    double L_ji = qual[best_j] * qual[i] * (0.1 + 0.9 * cos_ij);
+                    double dot_c = 0.0;
+                    for (size_t s = 0; s < step; ++s) dot_c += C[s][best_j] * C[s][i];
+                    double e_i = (L_ji - dot_c) / norm_d;
+                    C[step][i] = e_i;
+                    d2[i] = std::max(0.0, d2[i] - e_i * e_i);
+                }
+            }
+            for (size_t i = 0; i < scored.size(); ++i) {
+                if (i >= K || !picked[i]) dpp_ordered.push_back(std::move(scored[i]));
+            }
+            scored = std::move(dpp_ordered);
+        }
 
         std::unordered_set<std::string> seen_sha;
         std::vector<uint64_t> seen_simhash;

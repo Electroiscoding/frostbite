@@ -1,6 +1,9 @@
-"""CLI Frost-Vision autonomy tick reading real SQLite vision_distill_pool counts."""
+"""CLI Frost-Vision autonomy tick executing the 6-stage SQLite state machine."""
 from __future__ import annotations
 import argparse, os, sqlite3, sys
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+from python.frostbite_train.media_worker import advance_vision_state, ensure_tables
 
 
 def main() -> int:
@@ -11,16 +14,14 @@ def main() -> int:
     ap.add_argument("--max-soc-c", type=int, default=52)
     ap.add_argument("--threads", type=int, default=4)
     args = ap.parse_args()
-    pool_rows = 0
-    if os.path.exists(args.db):
-        con = sqlite3.connect(args.db, timeout=5.0)
-        try:
-            pool_rows = con.execute("SELECT COUNT(*) FROM vision_distill_pool").fetchone()[0]
-        except sqlite3.OperationalError:
-            pool_rows = 0
-        con.close()
-    state = "GROQ_ACTIVE_COLLECTING" if pool_rows < 3000 else "FROST_VISION_READY_TO_DISTILL"
-    print(f"vision_autonomy_tick: {state} (pool_rows={pool_rows})")
+    if not os.path.exists(args.db):
+        print("vision_autonomy_tick: NO_DB (GROQ_ACTIVE)")
+        return 0
+    con = sqlite3.connect(args.db, timeout=5.0)
+    ensure_tables(con)
+    st = advance_vision_state(con)
+    con.close()
+    print(f"vision_autonomy_tick: stage={st['stage']} api_retired={st['api_retired']} pool_rows={st['pool_rows']} psi={st['psi']}")
     return 0
 
 

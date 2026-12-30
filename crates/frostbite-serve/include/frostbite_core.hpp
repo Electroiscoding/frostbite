@@ -228,40 +228,84 @@ struct ModelBundle {
     std::string model_stage = "B0";
     std::string bundle_sha12 = "000000000000";
     bool has_frost_rank_mlp = false;
+    bool has_frost_embed_qr = false;
+    bool has_frost_retrieve = false;
     std::unordered_map<std::string, FbmTensor> tensors;
 
-    // Live quantized INT8 Frost-Rank MLP (32 -> 64 -> 32 -> 1) executed inside compute_top100().
+    bool run_linear_i8(const char* wname, const char* bname, const float* in, uint32_t expected_in, float* out, uint32_t expected_out, bool silu_act) const noexcept {
+        auto wit = tensors.find(wname);
+        auto bit = tensors.find(bname);
+        if (wit == tensors.end() || bit == tensors.end()) return false;
+        const auto& w = wit->second;
+        const auto& b = bit->second;
+        if (w.shape.size() != 2 || w.dtype != 1 || b.dtype != 2) return false;
+        uint32_t rows = w.shape[0], cols = w.shape[1];
+        if (rows > expected_out || cols > expected_in) return false;
+        if (w.scales.size() < rows || b.raw.size() < static_cast<size_t>(rows) * 4) return false;
+        const int8_t* wi = reinterpret_cast<const int8_t*>(w.raw.data());
+        const float* bf = reinterpret_cast<const float*>(b.raw.data());
+        for (uint32_t r = 0; r < rows; ++r) {
+            float acc = bf[r], sc = w.scales[r];
+            const int8_t* row_w = wi + static_cast<size_t>(r) * cols;
+            for (uint32_t c = 0; c < cols; ++c) acc += (static_cast<float>(row_w[c]) * sc) * in[c];
+            out[r] = silu_act ? (acc / (1.0f + std::exp(-acc))) : acc;
+        }
+        return true;
+    }
+
+    // Live quantized INT8 Frost-Rank MLP (32 -> 64 -> 32 -> 1)
     bool score_frost_rank_int8(const float x32[32], float& out_score) const noexcept {
         if (!has_frost_rank_mlp) return false;
-        auto run_layer = [&](const char* wname, const char* bname, const float* in, float* out, bool silu_act) -> bool {
-            auto wit = tensors.find(wname);
-            auto bit = tensors.find(bname);
-            if (wit == tensors.end() || bit == tensors.end()) return false;
-            const auto& w = wit->second;
-            const auto& b = bit->second;
-            if (w.shape.size() != 2 || w.dtype != 1 || b.dtype != 2) return false;
-            uint32_t rows = w.shape[0];
-            uint32_t cols = w.shape[1];
-            if (w.scales.size() < rows || b.raw.size() < static_cast<size_t>(rows) * 4) return false;
-            const int8_t* wi = reinterpret_cast<const int8_t*>(w.raw.data());
-            const float* bf = reinterpret_cast<const float*>(b.raw.data());
-            for (uint32_t r = 0; r < rows; ++r) {
-                float acc = bf[r];
-                float sc = w.scales[r];
-                const int8_t* row_w = wi + static_cast<size_t>(r) * cols;
-                for (uint32_t c = 0; c < cols; ++c) {
-                    acc += (static_cast<float>(row_w[c]) * sc) * in[c];
-                }
-                out[r] = silu_act ? (acc / (1.0f + std::exp(-acc))) : acc;
-            }
-            return true;
-        };
         float h1[64]{}, h2[32]{}, y[1]{};
-        if (!run_layer("fc1.weight", "fc1.bias", x32, h1, true)) return false;
-        if (!run_layer("fc2.weight", "fc2.bias", h1, h2, true)) return false;
-        if (!run_layer("fc3.weight", "fc3.bias", h2, y, false)) return false;
-        if (!std::isfinite(y[0])) return false;
+        bool ok = run_linear_i8("fc1.weight", "fc1.bias", x32, 32, h1, 64, true) &&
+                  run_linear_i8("fc2.weight", "fc2.bias", h1, 64, h2, 32, true) &&
+                  run_linear_i8("fc3.weight", "fc3.bias", h2, 32, y, 1, false);
+        if (!ok) {
+            ok = run_linear_i8("net.0.weight", "net.0.bias", x32, 32, h1, 64, true) &&
+                 run_linear_i8("net.2.weight", "net.2.bias", h1, 64, h2, 32, true) &&
+                 run_linear_i8("net.4.weight", "net.4.bias", h2, 32, y, 1, false);
+        }
+        if (!ok || !std::isfinite(y[0])) return false;
         out_score = y[0];
+        return true;
+    }
+
+    // Live QR Compositional ID Embedding (Frost-Embed)
+    bool compose_qr_id_embed(const std::string& id_str, float out64[kEmbedDim]) const noexcept {
+        if (!has_frost_embed_qr) return false;
+        auto qit = tensors.find("qr_q_table");
+        auto rit = tensors.find("qr_r_table");
+        if (qit == tensors.end() || rit == tensors.end()) return false;
+        const auto& Q = qit->second;
+        const auto& R = rit->second;
+        if (Q.shape.size() != 2 || R.shape.size() != 2 || Q.dtype != 1 || R.dtype != 1) return false;
+        uint32_t nq = Q.shape[0], nr = R.shape[0], dim = Q.shape[1];
+        if (nq == 0 || nr == 0 || dim == 0 || R.shape[1] != dim || dim > kEmbedDim) return false;
+        if (Q.scales.size() < nq || R.scales.size() < nr) return false;
+        uint64_t h = siphash24(reinterpret_cast<const uint8_t*>(id_str.data()), id_str.size(), 0x243f6a8885a308d3ULL, 0x13198a2e03707344ULL);
+        uint32_t q_idx = static_cast<uint32_t>((h / nr) % nq);
+        uint32_t r_idx = static_cast<uint32_t>(h % nr);
+        const int8_t* qrow = reinterpret_cast<const int8_t*>(Q.raw.data()) + static_cast<size_t>(q_idx) * dim;
+        const int8_t* rrow = reinterpret_cast<const int8_t*>(R.raw.data()) + static_cast<size_t>(r_idx) * dim;
+        float qsc = Q.scales[q_idx], rsc = R.scales[r_idx], norm2 = 0.0f;
+        for (int d = 0; d < kEmbedDim; ++d) {
+            uint32_t sd = static_cast<uint32_t>(d) % dim;
+            float v = (static_cast<float>(qrow[sd]) * qsc) * (static_cast<float>(rrow[sd]) * rsc);
+            out64[d] = v;
+            norm2 += v * v;
+        }
+        float inv = 1.0f / std::max(std::sqrt(norm2), 1e-6f);
+        for (int d = 0; d < kEmbedDim; ++d) out64[d] *= inv;
+        return true;
+    }
+
+    // Live Asymmetric Two-Tower INT8 Query Tower (Frost-Retrieve: <=144 -> 96 -> 64)
+    bool score_query_tower_int8(const float x_in[144], Vec64i8& out_q) const noexcept {
+        if (!has_frost_retrieve) return false;
+        float h1[96]{}, q64[kEmbedDim]{};
+        if (!run_linear_i8("qt_fc1.weight", "qt_fc1.bias", x_in, 144, h1, 96, true)) return false;
+        if (!run_linear_i8("qt_fc2.weight", "qt_fc2.bias", h1, 96, q64, kEmbedDim, false)) return false;
+        out_q = quantize_unit_f32_to_i8(q64);
         return true;
     }
 
@@ -370,9 +414,17 @@ struct ModelBundle {
             bundle->tensors.emplace(std::move(tname), std::move(tensor));
         }
         bundle->has_frost_rank_mlp =
-            bundle->tensors.count("fc1.weight") && bundle->tensors.count("fc1.bias") &&
-            bundle->tensors.count("fc2.weight") && bundle->tensors.count("fc2.bias") &&
-            bundle->tensors.count("fc3.weight") && bundle->tensors.count("fc3.bias");
+            (bundle->tensors.count("fc1.weight") && bundle->tensors.count("fc1.bias") &&
+             bundle->tensors.count("fc2.weight") && bundle->tensors.count("fc2.bias") &&
+             bundle->tensors.count("fc3.weight") && bundle->tensors.count("fc3.bias")) ||
+            (bundle->tensors.count("net.0.weight") && bundle->tensors.count("net.0.bias") &&
+             bundle->tensors.count("net.2.weight") && bundle->tensors.count("net.2.bias") &&
+             bundle->tensors.count("net.4.weight") && bundle->tensors.count("net.4.bias"));
+        bundle->has_frost_embed_qr =
+            bundle->tensors.count("qr_q_table") && bundle->tensors.count("qr_r_table");
+        bundle->has_frost_retrieve =
+            bundle->tensors.count("qt_fc1.weight") && bundle->tensors.count("qt_fc1.bias") &&
+            bundle->tensors.count("qt_fc2.weight") && bundle->tensors.count("qt_fc2.bias");
         return bundle;
     }
 };
