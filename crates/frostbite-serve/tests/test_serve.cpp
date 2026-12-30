@@ -413,6 +413,53 @@ static void test_qr_embed_retrieve_pdpp() {
     assert(dot_i8(qvec, qvec) > 0);
 }
 
+static void test_seen_post_rotation() {
+    FrostbiteEngine eng;
+    seed_items(eng, 40);
+    JsonValue req1, req3;
+    std::string err;
+    assert(JsonParser::parse("{\"request_id\":\"r1\",\"user_id\":\"alive_u1\",\"limit\":25}", req1, err));
+    assert(JsonParser::parse("{\"request_id\":\"r3\",\"user_id\":\"alive_u2\",\"limit\":25}", req3, err));
+
+    int st1 = 0, st2 = 0, st3 = 0;
+    std::string r1 = eng.rank_json(req1, st1);
+    assert(st1 == 200);
+    JsonValue j1;
+    assert(JsonParser::parse(r1, j1, err));
+    const auto& items1 = j1.obj_val.at("items").arr_val;
+    assert(items1.size() >= 22);
+    std::string top1_call1 = items1[0].obj_val.at("id").str_val;
+    std::string top2_call1 = items1[1].obj_val.at("id").str_val;
+
+    // Immediate refresh for same user: top1 & top2 must rotate; previous top1 must be pushed down & tagged seen_demoted
+    std::string r2 = eng.rank_json(req1, st2);
+    assert(st2 == 200);
+    JsonValue j2;
+    assert(JsonParser::parse(r2, j2, err));
+    const auto& items2 = j2.obj_val.at("items").arr_val;
+    assert(items2.size() >= 22);
+    std::string top1_call2 = items2[0].obj_val.at("id").str_val;
+    std::string top2_call2 = items2[1].obj_val.at("id").str_val;
+    assert(top1_call2 != top1_call1 && top1_call2 != top2_call1);
+    assert(top2_call2 != top1_call1 && top2_call2 != top2_call1);
+    bool found_demoted = false;
+    for (const auto& it : items2) {
+        if (it.obj_val.at("id").str_val == top1_call1) {
+            assert(it.obj_val.at("reason_code").str_val == "seen_demoted");
+            found_demoted = true;
+            break;
+        }
+    }
+    assert(found_demoted);
+
+    // Different user must be completely unaffected
+    std::string r3 = eng.rank_json(req3, st3);
+    assert(st3 == 200);
+    JsonValue j3;
+    assert(JsonParser::parse(r3, j3, err));
+    assert(j3.obj_val.at("items").arr_val[0].obj_val.at("id").str_val == top1_call1);
+}
+
 int main(int argc, char** argv) {
     std::string filter;
     for (int i = 1; i < argc; ++i) {
@@ -438,6 +485,7 @@ int main(int argc, char** argv) {
         {"satiation_diversity", test_satiation_diversity},
         {"load_10k_p99", test_load_10k_p99},
         {"qr_embed_retrieve_pdpp", test_qr_embed_retrieve_pdpp},
+        {"seen_post_rotation", test_seen_post_rotation},
     };
     int ran = 0;
     for (const auto& c : cases) {

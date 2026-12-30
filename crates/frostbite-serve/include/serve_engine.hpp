@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstdint>
 #include <ctime>
+#include <deque>
 #include <fstream>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -377,7 +379,7 @@ public:
         std::string cache_key = user_id + ":" + std::to_string(pair->bundle->space_version_id) + ":" + std::to_string(limit);
         std::vector<RankedSlot> cached_top100;
         bool should_refresh = false;
-        if (!has_hints && !bypass_cache && cache_.get(cache_key, cached_top100, should_refresh) && !should_refresh) {
+        if (!has_hints && !bypass_cache && user_id.empty() && cache_.get(cache_key, cached_top100, should_refresh) && !should_refresh) {
             std::vector<RankedSlot> live;
             for (const auto& s : cached_top100) {
                 if (!pair->index->is_deleted_id(s.post_id)) live.push_back(s);
@@ -534,7 +536,72 @@ private:
     PriorityRingBuffer ring_;
     XFetchCache<std::vector<RankedSlot>> cache_;
     Singleflight<Top100Result> singleflight_;
+    class PerUserSeenCache {
+    public:
+        static constexpr size_t kMaxUsers = 4096;
+        static constexpr size_t kMaxPerUser = 512;
+        static constexpr int64_t kSeenWindowMs = 21600000LL; // 6 hours
+
+        std::unordered_map<std::string, int64_t> get_recent_seen(const std::string& user_id, int64_t now_ms) {
+            std::unordered_map<std::string, int64_t> out;
+            if (user_id.empty()) return out;
+            std::lock_guard<std::mutex> lk(mu_);
+            auto it = users_.find(user_id);
+            if (it == users_.end()) return out;
+            for (const auto& kv : it->second.ts_by_post) {
+                if (now_ms >= kv.second && (now_ms - kv.second) < kSeenWindowMs) {
+                    out.emplace(kv.first, kv.second);
+                }
+            }
+            return out;
+        }
+
+        void record_seen(const std::string& user_id, const std::vector<RankedSlot>& slots, int64_t now_ms) {
+            if (user_id.empty() || slots.empty()) return;
+            std::lock_guard<std::mutex> lk(mu_);
+            auto& entry = users_[user_id];
+            if (entry.lru_it_valid) {
+                lru_.erase(entry.lru_it);
+            }
+            lru_.push_front(user_id);
+            entry.lru_it = lru_.begin();
+            entry.lru_it_valid = true;
+
+            size_t cap = std::min<size_t>(slots.size(), 20);
+            for (size_t i = 0; i < cap; ++i) {
+                const auto& pid = slots[i].post_id;
+                if (pid.empty()) continue;
+                if (entry.ts_by_post.find(pid) == entry.ts_by_post.end()) {
+                    entry.order.push_back(pid);
+                }
+                entry.ts_by_post[pid] = now_ms;
+            }
+            while (entry.ts_by_post.size() > kMaxPerUser && !entry.order.empty()) {
+                std::string old_pid = std::move(entry.order.front());
+                entry.order.pop_front();
+                entry.ts_by_post.erase(old_pid);
+            }
+            while (users_.size() > kMaxUsers && !lru_.empty()) {
+                std::string evict_uid = std::move(lru_.back());
+                lru_.pop_back();
+                users_.erase(evict_uid);
+            }
+        }
+
+    private:
+        struct UserEntry {
+            std::deque<std::string> order;
+            std::unordered_map<std::string, int64_t> ts_by_post;
+            std::list<std::string>::iterator lru_it;
+            bool lru_it_valid = false;
+        };
+        std::mutex mu_;
+        std::list<std::string> lru_;
+        std::unordered_map<std::string, UserEntry> users_;
+    };
+
     PaginationSnapshotLRU snapshots_;
+    PerUserSeenCache seen_cache_;
     SqliteWalStore db_;
     bool db_enabled_ = false;
     std::string sqlite_wal_integrity_ = "in_memory_only";
@@ -664,9 +731,11 @@ private:
         struct ScoredCand {
             ItemRecord item;
             double score;
+            bool seen_demoted;
         };
         std::vector<ScoredCand> scored;
         scored.reserve(pool.size());
+        auto recent_seen = seen_cache_.get_recent_seen(user_id, now_ms);
         bool use_mlp = pair->bundle->has_frost_rank_mlp;
         for (const auto& item : pool) {
             double age_hr = std::max(0.0, static_cast<double>(now_ms - item.created_ts_ms) / 3600000.0);
@@ -698,7 +767,15 @@ private:
                         ? (0.45 * recency + 0.30 * sim + 0.15 * item.bridge_score + 0.10 - item.rage_penalty - sat_pen)
                         : (0.45 * sim + 0.25 * recency + 0.20 * item.bridge_score + 0.10 - item.rage_penalty - sat_pen);
             }
-            scored.push_back(ScoredCand{item, s});
+            bool is_seen_demoted = false;
+            auto seen_it = recent_seen.find(item.post_id);
+            if (seen_it != recent_seen.end()) {
+                double age_seen_hr = std::max(0.0, static_cast<double>(now_ms - seen_it->second) / 3600000.0);
+                double seen_pen = 1.65 * std::exp(-age_seen_hr / 3.0);
+                s -= seen_pen;
+                is_seen_demoted = true;
+            }
+            scored.push_back(ScoredCand{item, s, is_seen_demoted});
         }
         std::sort(scored.begin(), scored.end(), [](const ScoredCand& a, const ScoredCand& b) {
             return a.score > b.score;
@@ -788,7 +865,7 @@ private:
             size_t slot_idx = result.slots.size() + 1;
             std::string stype = (slot_idx % 4 == 0) ? "novelty" : "exploit";
             double prop = (stype == "novelty") ? 0.25 : 0.75;
-            const char* reason = result.frost_rank_ran ? "frost_rank_mlp_int8" : ((total < 50) ? "b0_coldstart" : "s2_hnsw_pdpp");
+            const char* reason = c.seen_demoted ? "seen_demoted" : (result.frost_rank_ran ? "frost_rank_mlp_int8" : ((total < 50) ? "b0_coldstart" : "s2_hnsw_pdpp"));
             result.slots.push_back(RankedSlot{c.item.post_id, c.item.author_id, c.item.cluster_id, c.score, stype, prop, reason});
         }
         // Pass 2 (hinted feeds only): backfill deferred items at the bottom so MATCH stays 100% transparent
@@ -798,9 +875,10 @@ private:
             std::string stype = (slot_idx % 4 == 0) ? "novelty" : "exploit";
             double prop = (stype == "novelty") ? 0.25 : 0.75;
             double demoted_score = is_dup ? (cp->score - 1.0) : cp->score;
-            const char* reason = is_dup ? "simhash_dedup_demoted" : "author_cap_backfill";
+            const char* reason = is_dup ? "simhash_dedup_demoted" : (cp->seen_demoted ? "seen_demoted" : "author_cap_backfill");
             result.slots.push_back(RankedSlot{cp->item.post_id, cp->item.author_id, cp->item.cluster_id, demoted_score, stype, prop, reason});
         }
+        seen_cache_.record_seen(user_id, result.slots, now_ms);
         return result;
     }
 
