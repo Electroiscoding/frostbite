@@ -144,9 +144,13 @@ inline uint64_t simhash64(const std::string& text) noexcept {
         size_t start = i;
         while (i < text.size() && static_cast<unsigned char>(text[i]) > ' ') ++i;
         if (i > start) {
-            uint64_t h = siphash24(reinterpret_cast<const uint8_t*>(text.data() + start), i - start, 0x123456789abcdef0ULL, 0x0fedcba987654321ULL);
-            for (int b = 0; b < 64; ++b) {
-                weights[b] += ((h >> b) & 1ULL) ? 1 : -1;
+            size_t ts = start, te = i;
+            auto is_punct = [](unsigned char c) { return c == '!' || c == '.' || c == ',' || c == '?' || c == ';' || c == ':' || c == '\'' || c == '"'; };
+            while (ts < te && is_punct(static_cast<unsigned char>(text[ts]))) ++ts;
+            while (te > ts && is_punct(static_cast<unsigned char>(text[te - 1]))) --te;
+            if (te > ts) {
+                uint64_t h = siphash24(reinterpret_cast<const uint8_t*>(text.data() + ts), te - ts, 0x123456789abcdef0ULL, 0x0fedcba987654321ULL);
+                for (int b = 0; b < 64; ++b) weights[b] += ((h >> b) & 1ULL) ? 1 : -1;
             }
         }
     }
