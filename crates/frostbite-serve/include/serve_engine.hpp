@@ -327,6 +327,17 @@ public:
         std::string topic_source = prev.exists ? prev.topic_source : "";
         int64_t topic_ts_ms = prev.exists ? prev.topic_ts_ms : 0;
         int topic_vec_fused = prev.exists ? prev.topic_vec_fused : 0;
+        bool had_empty_payload = prev.exists && (prev.raw_text.empty() || prev.media_thumb_urls.empty() || prev.media_thumb_urls == "[]");
+        bool got_new_payload = !text.empty() || (!media_thumb_urls.empty() && media_thumb_urls != "[]");
+        if (had_empty_payload && got_new_payload && prev.topic_bucket == 0 && prev.topic_source == "lexicon" && prev.topic_conf <= 0.20) {
+            topic_bucket = -1;
+            subtopic_slug.clear();
+            canonical_tags.clear();
+            topic_conf = 0.0;
+            topic_source.clear();
+            topic_ts_ms = 0;
+            topic_vec_fused = 0;
+        }
         if (topic_bucket >= 0 && topic_bucket <= 15) {
             rec.cluster_id = static_cast<uint32_t>(topic_bucket);
             if (prev.exists && text.empty() && prev.topic_vec_fused == 1 && prev.has_vec) {
